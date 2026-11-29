@@ -56,6 +56,143 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
  - A browser or proxy cache no longer serves the vCard or iCalendar text for a jCard or jCal request on the same card or event: responses now `Vary` on `Accept`, jCard and jCal carry their own `ETag`, and `If-None-Match` is evaluated against it (#854)
  - Saving a recurring event bounded by a `COUNT` no longer holds the request for tens of seconds or more when `SABRE_MAX_RECURRENCES` is negative: the computation of its stored time window is now bounded
  - ISSUE-920 Subscriptions stored with a shared instance of a calendar as their source (`calendars/<sharee>/<instanceUri>`), refused since GHSA-g357-w92v-552m, no longer serve nothing silently: migration 7 points them to the owner's instance of the calendar, whose access rules then apply. See [doc/storage/MIGRATIONS.md](doc/storage/MIGRATIONS.md#version-7--remap-the-subscriptions-to-a-shared-instance-of-a-calendar) (#920)
+ - A resource listed under both of its addresses (`<id>@<domain>` and its custom address) in an event no longer gets the answer of one line stored on the other and then read back as the administrators' decision: the resource participation guard now follows the resource principal rather than the exact address of the delivery
+ - A reply from an attendee listed under two addresses of an event (e.g. a resource with its custom address, or a user with several e-mails) is no longer propagated back to the replier's other address, which could deliver a request into the replier's own copy while its `PUT` was still in progress (#922)
+ - A `config.json` mounted read-only no longer prevents the container from starting: it is kept as is, the temporary `config.json` is removed when a start fails, and the whole file is read from `SABRE_CONFIG`. The generated `config.json` is now readable by root and `www-data` only (#934)
+
+### Security
+
+ - Fix users enumerating the event UIDs stored in someone else's calendars through the JSON REPORT on a calendar home: the `uid` must now be a non-empty string (`400` otherwise), and an event the user cannot read answers `404` like a missing one (#821)
+ - Fix a team calendar member taking over another member's personal event: an organizer handover is no longer accepted from a copy of the event in a team calendar that reuses its UID (#819)
+ - Fix a team calendar member taking over another member's event by rewriting the UID of an older object of the team calendar: a `PUT` that changes the UID of a team calendar object is now refused, and the team calendar UID guards also apply to tasks (`VTODO`) and journals (`VJOURNAL`), which could change their UID or reuse one already held in the calendar (#919, #924)
+ - Fix a sharee subscribing to their own shared instance of a calendar (`calendars/<sharee>/<instanceUri>`) and reading the owner's PRIVATE and CONFIDENTIAL events in full through the subscription, even after their share was downgraded to free-busy: such a subscription is now refused (GHSA-g357-w92v-552m)
+ - Stop serving the source of a calendar subscription to a subscriber who can no longer read it: a sharee whose share was revoked or declined, or a former team calendar member, no longer reads the source through an existing subscription (GET, calendar-query, multiget, sync-collection, JSON REPORT) (#820, #824, #825)
+ - Fix a small well-formed XML body with an empty `<D:prop></D:prop>` (PROPPATCH, MKCOL, ...) holding a PHP worker forever
+
+## [2.5.0.9] - 2026-11-24
+
+### Performance
+
+ - Sanitising a calendar for a reader no longer copies it when nothing has to be hidden (owner, team member, technical user, or a calendar without a PRIVATE/CONFIDENTIAL event)
+ - Exporting calendars whose objects define the same `TZID` many times differently no longer costs a quadratic number of comparisons
+ - Resolving the principals of a user no longer lists every member of the user's domains on each request
+ - A time-range query on events starts its index scan at the start of the range instead of scanning the whole past of the calendar
+ - The JSON REPORT of a period matches each recurring event against the period once, by its expansion, instead of parsing the series twice
+ - The public right of a calendar is read once per node instead of on every ACL build
+
+### Bug Fixes
+
+ - An `addressbook-multiget` or `calendar-multiget` naming an unknown card or event, or one of a collection that does not exist (e.g. a deleted calendar), now gets a `404` response for that href instead of no response or a failure of the whole report
+ - A `calendar-multiget` with `<c:expand>` keeps answering the other objects when one series cannot be expanded, instead of answering `500`
+ - A `sync-collection` with a sync token that is not numeric, or above the current one, is refused instead of listing every change or answering "nothing changed", on calendars and address books
+ - A login with an `&` in the local part of the address (e.g. `r&d@example.com`) can sign in again; only the impersonation syntax is refused
+ - A contact listing with an empty `sort=` ignores it again instead of answering `400`
+ - An address book whose display name or description holds XML child elements is refused, and stored ones are read as text, instead of making every PROPFIND of the address book home answer `500`
+
+### Security
+
+ - Kerberos requests made by web pages of untrusted origins are refused, including CORS-simple `POST`s that the browser would otherwise send with the visitor's Kerberos ticket
+ - A sharee who declined a shared calendar no longer receives the full events of its writes in real-time notifications
+ - The repair of the stored classification of objects holding a private component is rerun (migration 5), so private overrides written by older replicas during a rolling upgrade are no longer served unsanitised
+ - PRIVATE and CONFIDENTIAL tasks and journals are sanitised for readers like private events
+ - Updating the sharees of a calendar can no longer set an owner access level (`shared-owner`, `not-shared`), which let a delegated administrator delete the owner's whole calendar
+ - A subscription created through `MKCOL` has its source checked whatever XML content type is used
+ - A PROPFIND `Depth: 1` on another user's address book home no longer lists the hrefs of their private address books
+ - With `PRINCIPAL_PRIVACY`, the members of a domain principal are no longer listed to every user of the tenant, and domain principal searches only match the domains of the caller's tenant
+ - The startup scripts no longer print the MongoDB connection URI, password included, when it cannot be parsed
+ - `esn.apiRoot` and `esn.calendarRoot` can be set to an HTTPS URL, so that technical tokens and introspection answers no longer have to cross the network unencrypted
+ - The production image keeps apt's replay protection (`Check-Valid-Until`) and pins the MongoDB driver and composer
+ - An iTIP `COUNTER` no longer reads the calendar object at the request path to mail it as the old event to an address of the sender's choosing
+ - A forged `POST /itip` `REPLY` in a resource's name no longer publishes the resource accepted or declined notifications: the status is taken from the resource's own stored copy
+ - Scheduling from a team calendar only reaches the attendee copies of the team calendar's own event, so a member can no longer rewrite or cancel the copies of another member's event that reuses its UID (follow-up of #819)
+ - Video conference, attachment and photo links are refused when a browser would read them outside the trusted base URL (dot segments, `\`, `%2e` forms)
+ - Tighten the attendee-change guard: an attendee can no longer append or keep a rewritten master, drop only some of the organizer's masters, or give overrides a recurrence the organizer did not schedule
+ - The read privilege of the hrefs of a multiget is checked as the report reads them, so percent-encoded hrefs, or a base URI other than `/`, no longer skip the check
+
+## [2.5.0.8] - 2026-11-24
+
+### Upgrade instructions
+
+ - The default JWT trust key (`config/esn.key.pub`, the public test key of Apache James) is no longer shipped in the image, so Bearer JWT authentication is no longer enabled by default. Deployments that rely on Bearer tokens must mount their own public key; without one, Bearer tokens are refused (#908)
+ - The calendar and address book change logs (`calendarchanges`, `addressbookchanges`) now expire through a TTL index on their date, after `calendarChangesTTLInDays` / `addressBookChangesTTLInDays` (default 90, `0` disables it). A client whose sync token is older than the oldest kept change now gets a `403` on its `sync-collection` and must resynchronize from scratch (#868)
+
+### Changed
+
+ - **Behaviour change**: the calendar and address book change logs expire after 90 days by default (`calendarChangesTTLInDays` / `addressBookChangesTTLInDays`, `0` disables it), instead of growing forever. A `sync-collection` with a sync token older than the oldest kept change is answered `403` (valid-sync-token), so the client resynchronizes from scratch (#871)
+ - **Behaviour change**: a resource's participation status (`PARTSTAT`) is no longer taken from the organizer's invitation: the organizer can no longer book a resource without its administrators' approval, nor turn a decline back into an acceptance by editing the event (#913)
+
+### Security
+
+ - Fix real-time messages sent to a delegate still carrying the PRIVATE / CONFIDENTIAL event in `rawEvent` and `old_event`: every copy is now reduced (#871)
+ - The technical-token introspection request no longer follows HTTP redirects, which could forward its headers to another origin (#871)
+ - Fix any web page being able to read and write the calendars and contacts of a visitor once Kerberos is enabled: `Access-Control-Allow-Credentials` is no longer sent for any origin reflected from the request (#906)
+ - Fix free/busy sharees and subscribers of a calendar with the free/busy public right receiving the full event (title, description, attendees, location) in real-time messages: every copy of the event is now reduced to its free/busy skeleton (#905)
+ - Stop shipping a default JWT trust key in the image: its signed, never-expiring tokens are public, so Bearer JWT authentication was enabled on every deployment that did not mount its own key (#909)
+ - Fix an organizer being able to set the `PARTSTAT` of a resource to `ACCEPTED` and book it without the approval of its administrators (#913)
+
+## [2.5.0.7] - 2026-11-23
+
+### New Features
+
+ - ISSUE-844 The PHP-FPM pool logs slow requests to the container log (`executing too slow`, by default after `PHP_FPM_SLOWLOG_TIMEOUT=5s`; `off` disables it). The backtrace and the `slow requests` counter need the `SYS_PTRACE` capability. A dedicated pool serves the FPM `/status` and `/ping` pages, so they still answer when every worker is busy. Nginx serves them on `PHP_FPM_STATUS_LISTEN` (default `127.0.0.1:8081`, never port 80). See [doc/CONFIGURE.md](doc/CONFIGURE.md#php-fpm-slow-log-and-status-page) (#844)
+ - ISSUE-437 Expose video conference links through the standard RFC 7986 `CONFERENCE` property — events carrying `X-OPENPAAS-VIDEOCONFERENCE` are decorated upon `PUT` (and upon iTIP delivery) so that external clients (Apple Calendar, iOS, Outlook, ...) display a join button. `X-OPENPAAS-VIDEOCONFERENCE` is kept for Twake clients, and is conversely derived from the `CONFERENCE` property of events created by external clients (#437)
+ - Every runtime setting can now be configured from `config.json` instead of the process environment. The `environment` section of `config.json` takes precedence, the process environment is still honoured as a fallback, and the built-in default applies last, so existing deployments keep working untouched. `scripts/generate_config.sh` materializes the whole section, `config.json.default` lists every key with its default value, and [doc/CONFIGURE.md](doc/CONFIGURE.md) documents all of them.
+ - Nginx rate limiting: `X-Forwarded-For` is trusted by default to key the limit on the client IP; `NGINX_TRUSTED_PROXIES` can restrict which peers may supply it, `NGINX_TRUSTED_CLIENTS_CIDR` exempts trusted clients such as the Twake Calendar side service, `NGINX_RATE_LIMIT=off` disables rate limiting, and `NGINX_RATE_LIMIT_STATUS` sets the rejection status. Invalid values stop the container at startup. See [doc/CONFIGURE.md](doc/CONFIGURE.md#nginx-rate-limiting)
+ - ISSUE-536 The recurrence expansion limit is configurable through `SABRE_MAX_RECURRENCES` (default `3500`, negative disables it), so that long-running recurring series still return their occurrences in recent time ranges. See [doc/CONFIGURE.md](doc/CONFIGURE.md#recurrence-expansion) (#536)
+ - ISSUE-425 Auto-provision users upon a DAV request — when an LDAP or impersonated user authenticates successfully but has no entry in the `users` collection yet, the entry is created on the fly (following the twake-calendar-side-service document format) instead of returning a `401`. Gated by the `AUTO_PROVISION` env var (default `true`). Needed upon migrations (#425)
+
+### Performance
+
+ - ISSUE-869 The scheduling inbox items (`schedulingobjects`, a full copy of the event per invitation and meeting update received) now expire after 7 days instead of 56 by default (`database.schedulingObjectTTLInDays`), an estimated 10% of the MongoDB data. Startup applies a changed TTL to the existing index with `collMod`, instead of failing on `IndexOptionsConflict`. Add the missing `schedulingobjects { principaluri, uri }` index: the inbox item lookups and deletions were collection scans (#869)
+ - ISSUE-868 The `calendarchanges` and `addressbookchanges` sync logs no longer grow forever: their rows are dated and `scripts/prune-change-logs.php` deletes the ones older than `calendarChangesRetentionInDays` / `addressBookChangesRetentionInDays` days (`database` section of `config.json`, default `90`, `0` disables pruning). It runs in the background at startup (`SABRE_PRUNE_CHANGES_ON_STARTUP`, default `true`) and can be run periodically. Pruning goes by sync token and raises a `prunedsynctoken` watermark on the calendar / address book before deleting: a client whose sync token is below it gets a `403` `DAV:valid-sync-token` and resyncs from scratch (RFC 6578 section 3.2). Migration 4 dates the existing rows from their `_id`. Deleting an address book now also deletes its changes. See [doc/storage/MONGO.md](doc/storage/MONGO.md#calendarchanges) (#868)
+ - ISSUE-842 A request on one event no longer reads it from MongoDB once per `nodeExists` check (ACL check, `PUT` create-or-update choice, every realtime message): the existence check now resolves the node through the tree cache. A `GET` of an event goes from 2 `calendarobjects` reads down to 1, a `PUT` update from 4 down to 1 (#842)
+ - Listing a calendar (PROPFIND `Depth: 1`, `sync-collection`, `calendar-multiget`) no longer reads the calendar sharing state from MongoDB once per event: the child ACL is computed once per listing. On a 3000 event calendar, a PROPFIND `Depth: 1` goes from 21014 MongoDB commands (~5 s) down to 21 (~50 ms).
+ - Same for address books: listing the cards of an address book no longer reads its public right and sharees once per card, and checking that a card exists no longer computes its ACL. On a 3000 card address book, a PROPFIND `Depth: 1` goes from 6018 MongoDB commands down to 20, an `addressbook-multiget` of 500 cards from 2508 down to 510.
+ - The read access check of `calendar-multiget` and `addressbook-multiget` REPORTs looks up the requested hrefs in one query per collection instead of one query per href. A `calendar-multiget` of 500 events goes from 4004 MongoDB commands (~1 s) down to 20 (~60 ms), an `addressbook-multiget` of 500 cards down to 14.
+ - Multi-get lookups of calendar objects and cards query at most 512 URIs at a time, so that a request carrying thousands of hrefs does not turn into a single query that could hit the database timeout.
+ - MongoDB indexes are created once when the container starts (`scripts/create-indexes.php`) instead of on every HTTP request, which sent 14 `createIndexes` commands per request. The `SHOULD_CREATE_INDEX` setting is removed.
+ - Add the missing MongoDB indexes: `calendarinstances { calendarid, share_href }` (the sharees and public right lookups of a calendar were collection scans), `sharedaddressbooks { addressbookid, share_href }` and `{ principaluri }`, `addressbooksubscriptions { principaluri }` and `{ source }`. Drop the redundant `calendarobjects { calendarid }` and `cards { addressbookid }`, covered by the `{ calendarid, uri }` and `{ addressbookid, uri }` indexes.
+
+   Upgrade: the new indexes are created at startup. To drop the redundant ones, or if index creation fails at startup, run the `mongosh` script from [doc/storage/MONGO.md](doc/storage/MONGO.md#index-creation).
+ - Real-time notifications convert each shared event to jCal once per write instead of once per message, which speeds up writes on events with many attendees or subscribers (#860)
+ - A VALARM time-range `calendar-query` no longer evaluates every past instance of a long-running recurring event, only those whose reminders can fall in the range (#861)
+ - Saving a recurring event bounded by an `UNTIL` no longer walks all its instances to store its time window, which for a long series also hit the recurrence limit and logged an error (#862, #863)
+ - The calendar ICS export resolves a time zone definition only when its text has not been seen yet in the export, which speeds up the export of large calendars (#864)
+
+### Changes
+
+ - **Behaviour change**: MongoDB index creation at container startup is retried (`MONGO_INDEX_CREATION_ATTEMPTS`, default `30`, every `MONGO_INDEX_CREATION_RETRY_DELAY` seconds, default `2`) and the container refuses to start when it still fails, instead of starting silently without any index, where every query is a collection scan. Set `MONGO_INDEX_CREATION_REQUIRED=false` to start anyway (with an `ERROR` log). See [doc/storage/MONGO.md](doc/storage/MONGO.md#index-creation) (#834)
+ - **Behaviour change**: an LDAP infrastructure failure during Basic authentication (server down or unreachable, timeout, server busy/unavailable, service account bind failure, failing search) is now answered `503 Service Unavailable` instead of `401`, so that an outage is no longer mistaken for bad credentials. Only an answer of the directory about the credentials keeps returning `401`. LDAP operations now time out after `LDAP_TIMEOUT` seconds (default `5`) instead of hanging
+ - **Behaviour change**: requests rejected by the Nginx rate limit are now answered `429 Too Many Requests` with `Retry-After: 1` and the CORS headers, instead of `503 Service Unavailable`. Clients and monitoring that treat 503 as a rate-limit signal must be updated, or set `NGINX_RATE_LIMIT_STATUS=503` to keep the previous status
+ - **Behaviour change**: the listing of the contacts of an address book that is not cursor paginated answers `400` for a `sort` other than `fn` or `email`, instead of silently listing the cards in an arbitrary order
+
+### Bug Fixes
+
+ - The bulk free/busy route (`POST /calendars/freebusy`) accepts an optional `timezone` (IANA identifier, `400` when unknown) in which floating dates and times are read. All-day events used to be reported busy from UTC midnight to UTC midnight, so that a booking page offered the first hours of a Paris owner's day off (linagora/twake-calendar-side-service#1200). Without `timezone`, UTC is used as before
+ - Sharees (read, read-write, administration) can read the owner's calendar again (`calendarserver:delegatedsource`, e.g. `REPORT /calendars/{ownerId}/{calendarId}.json`): since #411 enforces `{DAV:}read` on JSON REPORTs, they got `403`. The owner's calendar and its events now grant `{DAV:}read`, and only read, to these sharees. PRIVATE / CONFIDENTIAL events stay anonymized for them. Free-busy sharees, declined and revoked shares and other users still get `403`
+ - Deleting a calendar now deletes its events. They were left behind in `calendarobjects` because the deletion filtered on an `ObjectId` while the calendar id is stored as a string there. Existing orphans can be listed with `db.calendarobjects.aggregate([{ $lookup: { from: "calendars", let: { id: "$calendarid" }, pipeline: [{ $match: { $expr: { $eq: [{ $toString: "$_id" }, "$$id"] } } }], as: "c" } }, { $match: { c: [] } }, { $count: "orphans" }])`.
+ - ISSUE-699 Expanding a single event over a time range (`REPORT` with `match.start` / `match.end` on an event) is answered `422` instead of `500` when the series generates more occurrences than `SABRE_MAX_RECURRENCES` before reaching the range, e.g. an open-ended daily event that started more than ten years before (#699)
+ - ISSUE-404 Fix duplicated `DAV`/`X-Sabre-Version` headers in DAV responses — the nginx capability headers are now only emitted for the OPTIONS short-circuit, letting Sabre emit them once (with consistent casing) for proxied responses (#404)
+ - ISSUE-800 ACL, MKCOL, MKCALENDAR and XML POST requests whose body holds a `<D:principal>` with an empty or blank `<D:href>` are answered `400` instead of `500` (#803)
+ - ISSUE-801 Tighten the attendee-change guard on scheduling: an attendee can no longer move every occurrence of an event by rewriting only the `VTIMEZONE` definition (`X-LIC-LOCATION` or its observances) behind a `TZID`; the resolved start and end instants are now compared (#802)
+ - ISSUE-799 A new answer of a participant whose stored e-mail address contains upper-case letters is now propagated to the future overrides of the series (#804)
+ - ISSUE-807 Updating a calendar object without any `VEVENT` (e.g. a task) no longer fails with a `500` (#808)
+ - A JSON calendar ACL request whose `public_right` is not a string (e.g. `[]` or `{}`) is answered `400` instead of `500` (#816)
+ - A team calendar event with a blank or falsy `ORGANIZER` (empty, `0`) is now refused when it has attendees, instead of being accepted and sending invitations with an empty organizer (#817)
+ - An ACL request whose ACE principal `<D:href>` is falsy (e.g. `0`) is answered `400` instead of `500` (#818)
+ - The single event JSON REPORT answers `422` with the parser message instead of `500` when a stored recurrence rule cannot be expanded, e.g. an RRULE with `WKST=2` delivered through iTIP (#873)
+ - A browser or proxy cache no longer serves the vCard or iCalendar text for a jCard or jCal request on the same card or event: responses now `Vary` on `Accept`, jCard and jCal carry their own `ETag`, and `If-None-Match` is evaluated against it (#854)
+ - Saving a recurring event bounded by a `COUNT` no longer holds the request for tens of seconds or more when `SABRE_MAX_RECURRENCES` is negative: the computation of its stored time window is now bounded
+ - ISSUE-920 Subscriptions stored with a shared instance of a calendar as their source (`calendars/<sharee>/<instanceUri>`), refused since GHSA-g357-w92v-552m, no longer serve nothing silently: migration 7 points them to the owner's instance of the calendar, whose access rules then apply. See [doc/storage/MIGRATIONS.md](doc/storage/MIGRATIONS.md#version-7--remap-the-subscriptions-to-a-shared-instance-of-a-calendar) (#920)
+ - A non-string address book name or description in the JSON API is now refused instead of being stored, which made every PROPFIND asking its display name, including the listing of the whole address book home, fail with a `500` and hid all the user's address books
+ - A vCard 3.0 `PHOTO` given as a `data:` URI without `VALUE=URI` is now filtered like other inline photos instead of being stored
+ - A `calendar-query` REPORT with `<c:expand>` skips an object that cannot be expanded (e.g. an unbounded `FREQ=SECONDLY` rule exceeding the recurrence limit) instead of answering `500` for the whole calendar
+ - An attendee's reply is no longer refused with "Attendees are not allowed to change ORGANIZER" when their client does not echo the `SCHEDULE-STATUS` parameter the server stored on the `ORGANIZER` of their copy
+ - An e-mail address of several thousand characters (e.g. the sender or a recipient of a `POST /itip`) no longer makes the user lookup fail with a `500`
+ - A `calendar-multiget` naming an object that does not exist now answers a `404` response for that href, as RFC 4791 section 7.9 requires, so that a syncing client can tell a deleted object from a dropped answer
+ - A `GET` of a calendar with `Accept: text/calendar` keeps the `VTIMEZONE` of every object, so that no `TZID` is left undefined and two objects defining a `TZID` differently are no longer served as sharing one zone
+ - A sync token that is not a non-negative integer is refused, so that the client resyncs, instead of being answered every change since the start with a fresh token
+ - One unknown user among those requested no longer makes `POST /calendars/freebusy` answer `404` for everybody: the unknown user is left out of the answer
 
 ### Security
 
@@ -63,6 +200,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
  - Fix a team calendar member taking over another member's personal event: an organizer handover is no longer accepted from a copy of the event in a team calendar that reuses its UID (#819)
  - Stop serving the source of a calendar subscription to a subscriber who can no longer read it: a sharee whose share was revoked or declined, or a former team calendar member, no longer reads the source through an existing subscription (GET, calendar-query, multiget, sync-collection, JSON REPORT) (#820, #824, #825)
  - Fix a small well-formed XML body with an empty `<D:prop></D:prop>` (PROPPATCH, MKCOL, ...) holding a PHP worker forever
+ - A `javascript:` or other script link is no longer stored or mirrored as a video conference (`CONFERENCE`, `X-OPENPAAS-VIDEOCONFERENCE`) and sent to attendees, whether or not `TRUSTED_VIDEO_URL_BASE` is set
+ - The `403` of `GET /addressbooks.json` and of the domain members write guard no longer carries the caller's authentication context (tenant type, user and domain ids) in its message
+ - Fix a Basic login carrying the impersonation separator `&` that is not an administrator impersonation (e.g. `alice@x&bob@x`) being authenticated as the part before it: it is now refused with Bad credentials
+ - A `PROPFIND` `Depth: 1` on another user's calendar home no longer lists the hrefs, hence the names, of the calendars the caller cannot read
+ - A calendar home, user principal or resource whose record carries no domain is no longer served to every tenant (#874, #875)
+ - Fix a Kerberos principal signing in as the user who holds the address made of its name, even as an alias or a secondary address: with `LDAP_SERVER` set, the principal is now resolved through the directory like Basic authentication, and `LDAP_FILTER` is honoured (#859, #866)
 
 ## [2.5.0.6] - 2026-11-19
 

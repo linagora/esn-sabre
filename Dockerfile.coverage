@@ -7,8 +7,8 @@ LABEL maintainer Linagora Folks <openpaas@linagora.com>
 ENV PHPVERSION=8.4
 
 ADD ./docker/config/20-apcu.ini /etc/php/${PHPVERSION}/fpm/conf.d/20-apcu.ini
-ADD ./docker/config/05-opcache.ini /etc/php/${PHPVERSION}/fpm/conf.d/05-opcache.ini
-ADD ./docker/config/05-opcache.ini /etc/php/${PHPVERSION}/cli/conf.d/05-opcache.ini
+ADD ./docker/config/15-opcache.ini /etc/php/${PHPVERSION}/fpm/conf.d/15-opcache.ini
+ADD ./docker/config/15-opcache.ini /etc/php/${PHPVERSION}/cli/conf.d/15-opcache.ini
 
 RUN echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99no-check-valid-until
 
@@ -58,8 +58,11 @@ COPY . /var/www
 COPY ./docker/config/nginx.conf /etc/nginx/nginx.conf
 COPY ./docker/config/nginx-site.conf /etc/nginx/sites-available/default
 
-# Xdebug configuration for coverage
-RUN echo "xdebug.mode=coverage" >> /etc/php/${PHPVERSION}/cli/php.ini
+# Xdebug configuration for coverage. Xdebug overrides zend_execute_ex(), which the JIT does not support:
+# turn the JIT off explicitly rather than have opcache warn and disable it at every start.
+RUN echo "xdebug.mode=coverage" >> /etc/php/${PHPVERSION}/cli/php.ini && \
+  echo "opcache.jit=disable" > /etc/php/${PHPVERSION}/cli/conf.d/90-coverage-no-jit.ini && \
+  echo "opcache.jit=disable" > /etc/php/${PHPVERSION}/fpm/conf.d/90-coverage-no-jit.ini
 
 WORKDIR /var/www
 

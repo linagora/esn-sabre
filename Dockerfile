@@ -25,8 +25,9 @@ ARG MONGODB_SHA256=0eaf84ff709f73183d80597f31ff02937f6aefde01eb895a0aa19334a290c
 
 # Copy PHP configuration files first (these rarely change)
 ADD ./docker/config/20-apcu.ini /etc/php/${PHPVERSION}/fpm/conf.d/20-apcu.ini
-ADD ./docker/config/05-opcache.ini /etc/php/${PHPVERSION}/fpm/conf.d/05-opcache.ini
-ADD ./docker/config/05-opcache.ini /etc/php/${PHPVERSION}/cli/conf.d/05-opcache.ini
+# 15-: loaded after the 10-opcache.ini of the Debian package, whose opcache.jit=off would otherwise win
+ADD ./docker/config/15-opcache.ini /etc/php/${PHPVERSION}/fpm/conf.d/15-opcache.ini
+ADD ./docker/config/15-opcache.ini /etc/php/${PHPVERSION}/cli/conf.d/15-opcache.ini
 
 # Install runtime packages + build tools, compile mongodb extension, then remove build tools
 RUN apt-get update && \

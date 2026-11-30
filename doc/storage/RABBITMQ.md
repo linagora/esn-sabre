@@ -6,6 +6,11 @@ All messages are published as JSON. Each topic is used directly as the **exchang
 
 ## CalDAV — Calendar events
 
+A message about an event that exists when it is published also carries:
+
+- `etag`: the etag of the event. It depends on the content only: an event deleted then recreated with the same content gets the same etag.
+- `syncToken`: the sync token of the calendar holding the event, read after the write. It grows with each change of the calendar, so that a consumer tells two writes of the same content apart. A copy of the message sent for a subscribed or shared calendar carries the etag and the sync token of the source calendar.
+
 ### `calendar:event:created`
 Published when a calendar event is created.
 
@@ -14,7 +19,9 @@ Published when a calendar event is created.
   "eventPath": "/calendars/{userId}/{calendarUri}/{eventId}.ics",
   "event": "<iCalendar object>",
   "rawEvent": "<iCalendar string>",
-  "import": false
+  "import": false,
+  "etag": "\"<md5>\"",
+  "syncToken": 1234
 }
 ```
 

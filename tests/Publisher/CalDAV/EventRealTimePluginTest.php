@@ -19,6 +19,7 @@ class EventRealTimePluginTest extends \PHPUnit\Framework\TestCase {
     const DOMAIN_ID = '54b64eadf6d7d8e41d263e7a';
     const PARENT = 'calendars/456456/123123';
     const ETAG = 'The etag';
+    const SYNC_TOKEN = '42';
 
     protected $caldavCalendar = array(
         '{DAV:}displayname' => 'Calendar',
@@ -168,14 +169,17 @@ class EventRealTimePluginTest extends \PHPUnit\Framework\TestCase {
     private function mockTree($server) {
         $server->tree = $this->getMockBuilder('\Sabre\DAV\Tree')->disableOriginalConstructor()->getMock();
         $server->tree->expects($this->any())->method('nodeExists')
-            ->with('/'.self::PATH)
+            ->with($this->logicalOr('/'.self::PATH, '/'.self::PARENT))
             ->willReturn(true);
 
         $nodeMock = $this->getMockBuilder('\Sabre\DAV\File')->getMock();
         $nodeMock->expects($this->any())->method('getETag')->willReturn(self::ETAG);
 
+        $calendarMock = $this->createStub(\Sabre\CalDAV\Calendar::class);
+        $calendarMock->method('getSyncToken')->willReturn(self::SYNC_TOKEN);
+
         $server->tree->expects($this->any())->method('getNodeForPath')
-            ->willReturn($nodeMock);
+            ->willReturnCallback(fn($path) => trim($path, '/') === self::PARENT ? $calendarMock : $nodeMock);
     }
 
     function testCreateFileNonCalendarHome() {
@@ -581,6 +585,7 @@ class EventRealTimePluginTest extends \PHPUnit\Framework\TestCase {
 
         $this->assertEquals($data['eventPath'], '/'.self::PATH);
         $this->assertEquals($data['etag'], self::ETAG);
+        $this->assertSame(42, $data['syncToken']);
         $this->assertEquals($data['event'], 'event');
     }
 
@@ -596,7 +601,61 @@ class EventRealTimePluginTest extends \PHPUnit\Framework\TestCase {
         $this->assertEquals($data['eventPath'], $path);
         $this->assertEquals($data['eventSourcePath'], self::PATH);
         $this->assertEquals($data['etag'], self::ETAG);
+        $this->assertSame(42, $data['syncToken'], 'the sync token is the one of the source calendar');
         $this->assertEquals($data['event'], 'event');
+    }
+
+    function testBuildDataWithoutEventHasNoSyncToken() {
+        $plugin = $this->getPlugin();
+        $plugin->getServer()->tree = $this->getMockBuilder('\Sabre\DAV\Tree')->disableOriginalConstructor()->getMock();
+        $plugin->getServer()->tree->method('nodeExists')->willReturn(false);
+
+        $data = $plugin->buildData(['eventPath' => '/'.self::PATH, 'event' => 'event']);
+
+        $this->assertArrayNotHasKey('etag', $data);
+        $this->assertArrayNotHasKey('syncToken', $data);
+    }
+
+    function testRecreatingAnEventWithTheSameContentPublishesAnotherSyncToken() {
+        $this->prepare();
+        $messages = [];
+        $client = $this->createStub(\ESN\Publisher\Publisher::class);
+        $client->method('publish')->willReturnCallback(function($topic, $payload) use (&$messages) {
+            $messages[] = ['topic' => $topic, 'data' => json_decode($payload, true, 512, JSON_THROW_ON_ERROR)];
+        });
+        $plugin = new EventRealTimePlugin($client, $this->caldavBackend);
+        $plugin->initialize($this->server);
+
+        $path = '/calendars/54b64eadf6d7d8e41d263e0f/calendar1/recreated.ics';
+        $this->request('PUT', $path, $this->ical, 201);
+        $this->request('DELETE', $path, null, 204);
+        $this->request('PUT', $path, $this->ical, 201);
+
+        $created = array_values(array_filter($messages, fn($message) => $message['topic'] === 'calendar:event:created'));
+        $this->assertCount(2, $created);
+        $this->assertSame($created[0]['data']['etag'], $created[1]['data']['etag'], 'the etag depends on the content only');
+        $this->assertIsInt($created[0]['data']['syncToken']);
+        $this->assertGreaterThan($created[0]['data']['syncToken'], $created[1]['data']['syncToken']);
+
+        $calendar = $this->server->tree->getNodeForPath('/calendars/54b64eadf6d7d8e41d263e0f/calendar1');
+        $this->assertSame((int) $calendar->getSyncToken(), $created[1]['data']['syncToken'], 'the token the write gave the calendar');
+    }
+
+    private function request(string $method, string $uri, ?string $body, int $expectedStatus): void {
+        $request = \Sabre\HTTP\Sapi::createFromServerArray([
+            'REQUEST_METHOD' => $method,
+            'REQUEST_URI' => $uri,
+            'HTTP_CONTENT_TYPE' => 'text/calendar',
+        ]);
+        if ($body !== null) {
+            $request->setBody($body);
+        }
+        $response = new \Sabre\HTTP\ResponseMock();
+        $this->server->httpRequest = $request;
+        $this->server->httpResponse = $response;
+        $this->server->exec();
+
+        $this->assertSame($expectedStatus, $response->getStatus(), $response->getBodyAsString());
     }
 
     function testInviteeWithoutInstanceIsNotNotifiedWithAnotherCalendarPath() {

@@ -24,6 +24,7 @@ class EventRealTimePlugin extends \ESN\Publisher\RealTimePlugin {
     protected $caldavBackend;
 
     private $etagsByPath = [];
+    private $syncTokensByCalendarPath = [];
 
     // We use a topic per action, as in OP
     private $EVENT_TOPICS = [
@@ -96,6 +97,13 @@ class EventRealTimePlugin extends \ESN\Publisher\RealTimePlugin {
         $etag = $this->etagOf($path);
         if ($etag !== null) {
             $data['etag'] = $etag;
+
+            // The etag depends on the content only: an event deleted then recreated with the same content keeps it.
+            // The sync token of its calendar grows with each change, so that a consumer tells the two writes apart.
+            $syncToken = $this->syncTokenOf(Uri\split(ltrim($path, '/'))[0]);
+            if ($syncToken !== null) {
+                $data['syncToken'] = $syncToken;
+            }
         }
 
         // Ensure required fields are present before publishing
@@ -117,6 +125,7 @@ class EventRealTimePlugin extends \ESN\Publisher\RealTimePlugin {
             parent::publishMessages();
         } finally {
             $this->etagsByPath = [];
+            $this->syncTokensByCalendarPath = [];
         }
     }
 
@@ -126,6 +135,34 @@ class EventRealTimePlugin extends \ESN\Publisher\RealTimePlugin {
         }
 
         return $this->etagsByPath[$path];
+    }
+
+    private function syncTokenOf($calendarPath) {
+        if (!array_key_exists($calendarPath, $this->syncTokensByCalendarPath)) {
+            $this->syncTokensByCalendarPath[$calendarPath] = $this->lookUpSyncToken($calendarPath);
+        }
+
+        return $this->syncTokensByCalendarPath[$calendarPath];
+    }
+
+    /**
+     * The calendar node cached by the tree was loaded before the write: it is reloaded to read the sync token the
+     * write gave the calendar.
+     */
+    private function lookUpSyncToken($calendarPath) {
+        $this->server->tree->markDirty($calendarPath);
+        if (!$this->server->tree->nodeExists('/' . $calendarPath)) {
+            return null;
+        }
+
+        $calendar = $this->server->tree->getNodeForPath('/' . $calendarPath);
+        if (!($calendar instanceof \Sabre\DAV\Sync\ISyncCollection)) {
+            return null;
+        }
+
+        $syncToken = $calendar->getSyncToken();
+
+        return $syncToken === null ? null : (int) $syncToken;
     }
 
     private function lookUpEtag($path) {

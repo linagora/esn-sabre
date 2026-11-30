@@ -268,9 +268,10 @@ if (SABRE_ENV === SABRE_ENV_DEV) {
 $icsExportPlugin = new ESN\CalDAV\ICSExportPlugin();
 $server->addPlugin($icsExportPlugin);
 
-// Rabbit publisher plugins - use lazy AMQP connection (only opens when publish() is called)
+// Rabbit publisher plugins - messages are queued during the request and sent
+// after the response (see the end of this file), on a connection opened lazily
+$AMQPPublisher = null;
 if (!empty($config['amqp']['host'])) {
-    // Pass config to AMQPPublisher - connection opens lazily on first publish()
     $AMQPPublisher = new ESN\Publisher\AMQPPublisher($config['amqp']);
     $eventRealTimePlugin = new ESN\Publisher\CalDAV\EventRealTimePlugin($AMQPPublisher, $calendarBackend);
     $server->addPlugin($eventRealTimePlugin);
@@ -318,6 +319,12 @@ if (SABRE_ENV === SABRE_ENV_DEV) {
 
 // And off we go!
 $server->exec();
+
+// Send the queued AMQP messages once the client has its response, so that no
+// write waits for the RabbitMQ connection (TCP connect + AMQP handshake)
+if ($AMQPPublisher !== null) {
+    $AMQPPublisher->finishRequestThenFlush();
+}
 
 function principalPrivacyEnabled() {
     // Missing, empty or invalid setting keeps privacy enabled; only an

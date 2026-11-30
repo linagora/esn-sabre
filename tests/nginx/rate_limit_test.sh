@@ -12,15 +12,24 @@
 set -uo pipefail
 
 IMAGE=${1:-esn_sabre_nginx_test}
-CONTAINERS=()
 FAILURES=0
+# Every container of this run carries the label, so that cleanup finds them even when they are created in a
+# command substitution (a subshell, whose variables the script never sees), or survive a `docker run --rm`
+# whose client timeout killed. See readonly_config_test.sh.
+RUN_ID=$$-$(date +%s%N)
+LABEL=(--label "esn-sabre-rate-limit-test=$RUN_ID")
 
 cleanup() {
-  if [ ${#CONTAINERS[@]} -gt 0 ]; then
-    docker rm -f "${CONTAINERS[@]}" >/dev/null 2>&1 || true
+  local containers
+  containers=$(docker ps -aq --filter "label=esn-sabre-rate-limit-test=$RUN_ID")
+  if [ -n "$containers" ]; then
+    # shellcheck disable=SC2086
+    docker rm -f $containers >/dev/null 2>&1 || true
   fi
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 pass() { echo "  PASS: $*"; }
 failed() { echo "  FAIL: $*"; FAILURES=$((FAILURES + 1)); }
@@ -32,8 +41,7 @@ WITHOUT_MONGO=(-e MONGO_INDEX_CREATION_ATTEMPTS=1 -e MONGO_INDEX_CREATION_REQUIR
 # Starts the image with the given `-e` options, waits for nginx and prints the container id.
 start() {
   local cid
-  cid=$(docker run -d -p 127.0.0.1::80 "${WITHOUT_MONGO[@]}" "$@" "$IMAGE") || return 1
-  CONTAINERS+=("$cid")
+  cid=$(docker run -d -p 127.0.0.1::80 "${LABEL[@]}" "${WITHOUT_MONGO[@]}" "$@" "$IMAGE") || return 1
   for _ in $(seq 1 60); do
     if [ "$(docker exec "$cid" curl -s -o /dev/null -w '%{http_code}' -X OPTIONS http://127.0.0.1/ 2>/dev/null)" = 200 ]; then
       echo "$cid"
@@ -92,7 +100,7 @@ expect_count() {
 expect_startup_failure() {
   local expected_message=$1 output status
   shift
-  output=$(timeout 60 docker run --rm "$@" "$IMAGE" 2>&1)
+  output=$(timeout 60 docker run --rm "${LABEL[@]}" "$@" "$IMAGE" 2>&1)
   status=$?
   if [ "$status" -ne 0 ] && [ "$status" -ne 124 ] && grep -qF -- "$expected_message" <<<"$output"; then
     pass "container exits at startup: $expected_message"

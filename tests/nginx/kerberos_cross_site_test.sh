@@ -11,17 +11,25 @@
 set -uo pipefail
 
 IMAGE=${1:-esn_sabre_nginx_test}
-CONTAINERS=()
 FAILURES=0
 KEYTAB_DIR=$(mktemp -d)
+# Every container of this run carries the label, so that cleanup finds them even when they are created in a
+# command substitution (a subshell, whose variables the script never sees). See readonly_config_test.sh.
+RUN_ID=$(basename "$KEYTAB_DIR")
+LABEL=(--label "esn-sabre-kerberos-cross-site-test=$RUN_ID")
 
 cleanup() {
-  if [ ${#CONTAINERS[@]} -gt 0 ]; then
-    docker rm -f "${CONTAINERS[@]}" >/dev/null 2>&1 || true
+  local containers
+  containers=$(docker ps -aq --filter "label=esn-sabre-kerberos-cross-site-test=$RUN_ID")
+  if [ -n "$containers" ]; then
+    # shellcheck disable=SC2086
+    docker rm -f $containers >/dev/null 2>&1 || true
   fi
   rm -rf "$KEYTAB_DIR"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 pass() { echo "  PASS: $*"; }
 failed() { echo "  FAIL: $*"; FAILURES=$((FAILURES + 1)); }
@@ -38,8 +46,7 @@ REFUSED='Kerberos authentication refused for a cross-site request'
 # copied in rather than bind-mounted: on CI the Docker daemon does not see this host's temporary directory.
 start() {
   local cid
-  cid=$(docker create "${WITHOUT_MONGO[@]}" "$@" "$IMAGE") || return 1
-  CONTAINERS+=("$cid")
+  cid=$(docker create "${LABEL[@]}" "${WITHOUT_MONGO[@]}" "$@" "$IMAGE") || return 1
   docker cp "$KEYTAB_DIR/dav.keytab" "$cid:/tmp/dav.keytab" >/dev/null || return 1
   docker start "$cid" >/dev/null || return 1
   for _ in $(seq 1 60); do

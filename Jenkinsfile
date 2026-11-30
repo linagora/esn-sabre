@@ -127,6 +127,8 @@ pipeline {
             /* Drop the test images and the layers they pinned, on success as well
                as on failure: a surviving esn_sabre_test would be reused by the
                next build's --skip-build stages instead of the one it just built. */
+            /* A container left by an aborted nginx test would keep the image (untagged only) and its layers. */
+            sh 'docker ps -aq --filter "ancestor=esn_sabre_nginx_test:$TEST_IMAGE_TAG" | xargs -r docker rm -f || true'
             sh 'docker image rm -f "esn_sabre_test:$TEST_IMAGE_TAG" "esn-sabre-ldap-test:$TEST_IMAGE_TAG" "esn_sabre_nginx_test:$TEST_IMAGE_TAG" || true'
             sh 'docker image prune -f || true'
             deleteDir() /* clean up our workspace */

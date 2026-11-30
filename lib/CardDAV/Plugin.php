@@ -308,16 +308,15 @@ class Plugin extends \ESN\JSON\BasePlugin {
     }
 
     /**
-     * Only returns the ACEs which concern the principal of the requester or
+     * Only returns the ACEs which concern the requester, its groups or
      * authenticated users.
      */
     private function filterAclForCurrentPrincipal($aces): array {
-        $authPlugin = $this->server->getPlugin('auth');
-        $currentPrincipal = $authPlugin->getCurrentPrincipal();
+        $aclPlugin = $this->server->getPlugin('acl');
 
         $acl = [];
         foreach($aces as $ace) {
-            if (in_array($ace['principal'], [$currentPrincipal, '{DAV:}authenticated'])) {
+            if ($ace['principal'] === '{DAV:}authenticated' || $aclPlugin->principalMatchesPrincipal($ace['principal'])) {
                 $acl[] = $ace;
             }
         }

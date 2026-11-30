@@ -12,10 +12,13 @@ INTEGRATION_TEST_BRANCH="${INTEGRATION_TEST_BRANCH:-master}"
 #   ./run_test.sh --skip-java --skip-nginx                # Run PHP tests only
 #   ./run_test.sh --skip-php --skip-nginx                 # Run Java integration tests only
 #   ./run_test.sh --skip-php --skip-nginx --java-sequential # Run Java tests with one stack (less memory)
-#   ./run_test.sh --skip-php --skip-java                  # Run nginx rate limit tests only
+#   ./run_test.sh --skip-php --skip-java                  # Run nginx tests only
 #   ./run_test.sh --filter=IMipPluginTest                 # Run PHP tests with filter
 #   ./run_test.sh --filter=IMipPluginTest --skip-build    # Run PHP tests with filter, skip build
-#   ./run_test.sh --skip-java --skip-php --skip-nginx     # Build Docker images only
+#   ./run_test.sh --skip-java --skip-php --skip-nginx     # Build Docker images only (without the nginx test image)
+#
+# The nginx tests (tests/nginx) are not run by the Jenkins pipeline: run them when changing
+# the nginx configuration or related behaviour, see doc/TESTING.md.
 
 FILTER=""
 SKIP_JAVA=false
@@ -83,6 +86,12 @@ for arg in "$@"; do
       ;;
   esac
 done
+
+# The nginx tests need their image; skipping them skips its build and check too.
+REQUIRED_IMAGES=("$LDAP_IMAGE" "$SABRE_IMAGE")
+if [ "$SKIP_NGINX" = false ]; then
+  REQUIRED_IMAGES+=("$NGINX_IMAGE")
+fi
 
 cleanup() {
   echo "Cleaning up..."
@@ -203,10 +212,12 @@ if [ "$SKIP_BUILD" = false ]; then
   # Refresh base images and APT layers so patch updates are included in every build.
   docker build --pull --no-cache -t "$LDAP_IMAGE" -f Dockerfile.ldap . || exit 1
   docker build --pull --no-cache -t "$SABRE_IMAGE" -f Dockerfile.test . || exit 1
-  # The production image: the nginx rate limit test runs against it.
-  docker build --pull --no-cache -t "$NGINX_IMAGE" -f Dockerfile . || exit 1
+  # The production image: the nginx tests run against it.
+  if [ "$SKIP_NGINX" = false ]; then
+    docker build --pull --no-cache -t "$NGINX_IMAGE" -f Dockerfile . || exit 1
+  fi
 else
-  for image in "${BUILT_IMAGES[@]}"; do
+  for image in "${REQUIRED_IMAGES[@]}"; do
     if [ -z "$(docker images -q "$image" 2>/dev/null)" ]; then
       echo "Image '$image' is missing: build it first, or drop --skip-build." >&2
       exit 1
@@ -234,7 +245,7 @@ if [ "$SKIP_NGINX" = false ]; then
   bash tests/nginx/kerberos_cross_site_test.sh "$NGINX_IMAGE" || exit 1
   bash tests/nginx/readonly_config_test.sh "$NGINX_IMAGE" || exit 1
 else
-  echo "Skipping nginx rate limit tests"
+  echo "Skipping nginx tests"
 fi
 
 # Java integration tests

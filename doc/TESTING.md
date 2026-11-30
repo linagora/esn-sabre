@@ -17,7 +17,12 @@ Pre-requisite:
 docker compose -f docker-compose.test.yaml run --rm esn_test
 ```
 
-### Nginx rate limit tests
+### Nginx tests
+
+The nginx tests (`tests/nginx`) are not run by the Jenkins pipeline: run them by hand when changing the
+nginx configuration (`docker/config`, `docker/prepare`, the nginx part of `Dockerfile`, `scripts/start.sh`,
+`scripts/cors.sh`, `scripts/kerberos.sh`) or the behaviour they cover, and say so in the pull request.
+`./run_test.sh --skip-php --skip-java` builds the production image and runs all of them.
 
 `tests/nginx/rate_limit_test.sh` runs the production image (`Dockerfile`), configured only with
 `docker run -e`, and checks the rate limiting described in [CONFIGURE.md](CONFIGURE.md#nginx-rate-limiting).

@@ -286,6 +286,22 @@ class DomainMembersAccessTest extends PluginTestBase {
         $this->assertStringNotContainsString('secret@example.org', $response->getBodyAsString());
     }
 
+    function testJsonPropfindReportsMemberAccessThroughTheDomain() {
+        foreach (['default', 'stored'] as $policy) {
+            if ($policy === 'stored') {
+                $this->actor(true);
+                $this->assertEquals(200, $this->changeAccess('members')->status);
+            }
+            $this->actor();
+            $response = $this->callDav('PROPFIND', '.json', '{"properties":["acl"]}',
+                ['Content-Type' => 'application/json', 'Accept' => 'application/json']);
+            $this->assertEquals(200, $response->status, $response->getBodyAsString());
+            $this->assertEquals([
+                ['privilege' => '{DAV:}read', 'principal' => 'principals/domains/' . SERVER_MOCK_DOMAIN_ID, 'protected' => false]
+            ], json_decode($response->getBodyAsString(), true)['acl']);
+        }
+    }
+
     function testAclCanGrantOnePrincipalAndIsReportedThroughPropfind() {
         $this->actor(true);
         $body = '<d:acl xmlns:d="DAV:"><d:ace><d:principal><d:href>/principals/users/' . $this->userTestId1

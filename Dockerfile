@@ -41,6 +41,8 @@ RUN apt-get update && \
     php${PHPVERSION}-mbstring \
     php${PHPVERSION}-zip \
     php${PHPVERSION}-xml \
+    # AMQP connection kept by each FPM worker (pconnect)
+    php${PHPVERSION}-amqp \
     php-apcu \
     supervisor \
     nginx \

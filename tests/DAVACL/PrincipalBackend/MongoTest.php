@@ -335,8 +335,9 @@ class MongoTest extends \PHPUnit\Framework\TestCase {
         foreach ($principals as $principal) {
             $this->assertArrayNotHasKey('members', $principal['groupPrincipals'][0]);
         }
-        // The users, then the domains of each user: the members of the domain are never read
-        $this->assertEquals(count($principals) + 1, $queries);
+        // The users only: their domains come from the documents listed, and the
+        // members of the domain are never read
+        $this->assertEquals(1, $queries);
     }
 
     function testUserPrincipalByPathShouldNotReadTheDomainMembers() {
@@ -346,8 +347,58 @@ class MongoTest extends \PHPUnit\Framework\TestCase {
             $backend->getPrincipalByPath('principals/users/' . self::USER_ID);
         });
 
-        // The user, then its domains: no read of all the users of the domain
-        $this->assertEquals(2, $queries);
+        // The user only: its domains come from its document, and the users of the
+        // domain are not read
+        $this->assertEquals(1, $queries);
+    }
+
+    function testResolvingTheCurrentUserShouldReadItsUserDocumentOnce() {
+        $backend = new Mongo(self::$esndb, self::$tenant);
+
+        $queries = \ESN\DAV\MongoFindCounter::count('users', fn() => $this->resolveCurrentUser($backend));
+
+        $this->assertEquals(1, $queries);
+    }
+
+    function testResolvingTheCurrentUserShouldReadItsDomainDocumentOnce() {
+        $backend = new Mongo(self::$esndb, self::$tenant);
+
+        $queries = \ESN\DAV\MongoFindCounter::count('domains', fn() => $this->resolveCurrentUser($backend));
+
+        $this->assertEquals(1, $queries);
+    }
+
+    function testResolvingTheCurrentUserTwiceShouldGiveTheSamePrincipals() {
+        $backend = new Mongo(self::$esndb, self::$tenant);
+
+        $this->assertEquals($this->resolveCurrentUser($backend), $this->resolveCurrentUser($backend));
+        $this->assertEquals(
+            $this->resolveCurrentUser(new Mongo(self::$esndb, self::$tenant)),
+            $this->resolveCurrentUser($backend)
+        );
+    }
+
+    function testDomainPrincipalShouldListItsAdministratorsFromTheMemoizedDocument() {
+        $backend = new Mongo(self::$esndb, self::$tenant);
+        $backend->getPrincipalByPath('principals/users/' . self::USER_ID);
+
+        $queries = \ESN\DAV\MongoFindCounter::count('domains', function () use ($backend, &$principal) {
+            $principal = $backend->getPrincipalByPath('principals/domains/' . self::DOMAIN_ID);
+        });
+
+        $this->assertEquals(0, $queries);
+        $this->assertEquals(['principals/users/' . self::USER_DOMAIN_ADMIN_ID], $principal['administrators']);
+    }
+
+    /**
+     * What sabre resolves for the current user on every request: its principal, its
+     * group membership, then the principal of each of its groups.
+     */
+    private function resolveCurrentUser(Mongo $backend): array {
+        $userPrincipal = $backend->getPrincipalByPath('principals/users/' . self::USER_ID);
+        $groups = $backend->getGroupMembership('principals/users/' . self::USER_ID);
+
+        return [$userPrincipal, $groups, array_map(fn($group) => $backend->getPrincipalByPath($group), $groups)];
     }
 
     function testDomainPrincipalByPathShouldNotReadTheDomainMembers() {

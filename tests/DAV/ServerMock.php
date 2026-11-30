@@ -514,6 +514,9 @@ END:VCALENDAR'
         if (is_array($request)) {
             $request = \Sabre\HTTP\Sapi::createFromServerArray($request);
         }
+        // Each request builds its own principal backend in esn.php: the documents read
+        // by the previous one may have changed since.
+        $this->principalBackend->forgetRequestDocuments();
         $this->server->httpRequest = $request;
         $this->server->httpResponse = new \Sabre\HTTP\ResponseMock();
         $this->server->exec();

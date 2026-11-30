@@ -8,7 +8,7 @@ use ESN\Utils\TenantType;
 use Sabre\DAV\PropPatch;
 use Sabre\DAVACL\PrincipalBackend\AbstractBackend;
 
-class PrivatePrincipalBackend extends AbstractBackend implements BatchUserPrincipalLookup {
+class PrivatePrincipalBackend extends AbstractBackend implements BatchUserPrincipalLookup, PrincipalDocumentLookup {
     const TECHNICAL_PRINCIPAL = 'principals/technicalUser';
     const DISPLAYNAME = '{DAV:}displayname';
     const EMAIL_ADDRESS = '{http://sabredav.org/ns}email-address';
@@ -23,6 +23,10 @@ class PrivatePrincipalBackend extends AbstractBackend implements BatchUserPrinci
 
     function getPrincipalByPath($path) {
         return $this->principalBackend->getPrincipalByPath($path);
+    }
+
+    function findPrincipalDocument(string $type, \MongoDB\BSON\ObjectId $id) {
+        return $this->principalBackend->findPrincipalDocument($type, $id);
     }
 
     function findByUri($uri, $principalPrefix) {

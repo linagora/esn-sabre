@@ -496,7 +496,7 @@ class AttendeeSchedulingObjectChangeGuardTest extends \PHPUnit\Framework\TestCas
     function testAttendeeCannotMoveTheSeriesByRedefiningItsTimeZone() {
         $this->assertRefused(
             self::customTimeZoneCalendar('X-LIC-LOCATION:Europe/Paris', self::customTimeZoneSeries('COUNT=5')),
-            self::customTimeZoneCalendar('X-LIC-LOCATION:America/New_York', self::customTimeZoneSeries('COUNT=5')),
+            self::customTimeZoneCalendar('X-LIC-LOCATION:America/New_York', self::customTimeZoneSeries('COUNT=5'), '-0500'),
             'DTSTART'
         );
     }
@@ -510,7 +510,7 @@ class AttendeeSchedulingObjectChangeGuardTest extends \PHPUnit\Framework\TestCas
 
         $this->assertRefused(
             self::customTimeZoneCalendar('X-LIC-LOCATION:Europe/Paris', $override),
-            self::customTimeZoneCalendar('X-LIC-LOCATION:America/New_York', $override),
+            self::customTimeZoneCalendar('X-LIC-LOCATION:America/New_York', $override, '-0500'),
             'DTSTART'
         );
     }
@@ -849,10 +849,10 @@ class AttendeeSchedulingObjectChangeGuardTest extends \PHPUnit\Framework\TestCas
      * A calendar whose events use a time zone the zone database does not know
      * by its TZID, which vobject resolves from the embedded VTIMEZONE.
      */
-    private static function customTimeZoneCalendar(string $timeZoneProperties, string $events): string {
+    private static function customTimeZoneCalendar(string $timeZoneProperties, string $events, string $offset = '+0100'): string {
         return "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n"
             . "BEGIN:VTIMEZONE\r\nTZID:Custom\r\n$timeZoneProperties\r\n"
-            . "BEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n"
+            . "BEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:$offset\r\nTZOFFSETTO:$offset\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n"
             . $events
             . "END:VCALENDAR\r\n";
     }

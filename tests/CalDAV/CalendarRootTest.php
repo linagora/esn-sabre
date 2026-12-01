@@ -4,6 +4,8 @@ namespace ESN\CalDAV;
 
 use \ESN\Utils\AuthTenant;
 
+require_once ESN_TEST_BASE. '/DAV/MongoFindCounter.php';
+
 /**
  * @medium
  */
@@ -119,6 +121,23 @@ class CalendarRootTest extends \PHPUnit\Framework\TestCase {
 
         $invalid = $this->root->getChild('not_a_mongo_id');
         $this->assertNull($invalid);
+    }
+
+    function testGetChildShouldShareTheUserDocumentWithThePrincipalBackend() {
+        $this->esndb->domains->insertOne(['_id' => new \MongoDB\BSON\ObjectId(self::DOMAIN_ID), 'name' => 'example.com']);
+        $this->esndb->users->insertOne([
+            '_id' => new \MongoDB\BSON\ObjectId(self::USER_ID),
+            'domains' => [['domain_id' => new \MongoDB\BSON\ObjectId(self::DOMAIN_ID)]]
+        ]);
+        $this->principalBackend->setAuthTenant(new AuthTenant(self::USER_ID, self::DOMAIN_ID));
+
+        $queries = \ESN\DAV\MongoFindCounter::count('users', function () {
+            $this->root->getChild(self::USER_ID);
+            $this->principalBackend->getPrincipalByPath('principals/users/' . self::USER_ID);
+            $this->principalBackend->getGroupMembership('principals/users/' . self::USER_ID);
+        });
+
+        $this->assertEquals(1, $queries);
     }
 
     function testGetChildShouldRejectTeamCalendarFromAnotherDomain() {

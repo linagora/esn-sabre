@@ -7,7 +7,7 @@ use \ESN\Utils\TenantType as TenantType;
 use \ESN\Utils\AuthTenant as AuthTenant;
 
 #[\AllowDynamicProperties]
-class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements BatchUserPrincipalLookup {
+class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements BatchUserPrincipalLookup, PrincipalDocumentLookup {
     private const USERS_PREFIX = 'principals/users';
     private const MAILTO = 'mailto:';
 
@@ -35,6 +35,16 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
     private array $groupPrincipals = [];
 
     /**
+     * Documents already read by _id during this request, by principal type then id.
+     *
+     * Resolving the current principal reads its user and domain documents from several
+     * places (the calendar home, the principal, its group membership, the domain
+     * administrators): whole documents are kept, so that one read serves all of them.
+     * The backend lives as long as the request; only found documents are kept.
+     */
+    private array $documentsById = [];
+
+    /**
      * While withUserPrincipalsResolved() runs: the user principal URI of each address
      * already looked up, null when there is none, by tenant domain id.
      */
@@ -43,6 +53,15 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
 
     function setAuthTenant(AuthTenant $authTenant) {
         $this->authTenant = $authTenant;
+    }
+
+    /**
+     * Forgets what was read for the previous request, for a backend serving several:
+     * under FPM, each request builds its own backend and never needs it.
+     */
+    function forgetRequestDocuments(): void {
+        $this->documentsById = [];
+        $this->groupPrincipals = [];
     }
 
     function __construct($db, ?AuthTenant $authTenant = null) {
@@ -62,13 +81,30 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
             return [];
         }
 
+        // Streamed, not memoized: the listing can hold every user of the domain. Each
+        // document already carries its group membership, which is not read again.
         $principals = [];
         $res = $this->collectionMap[$type]->find($this->principalsByPrefixQuery($type));
         foreach ($res as $obj) {
-            $principals[] = $this->objectToPrincipal($obj, $type);
+            $principals[] = $this->objectToPrincipal($obj, $type, $this->groupMembershipOf($obj, $type));
         }
 
         return $principals;
+    }
+
+    /**
+     * The group membership a raw principal document holds: its domains for a user. Not to
+     * be called once enrichPrincipalObject() has replaced them with the domain documents.
+     */
+    private function groupMembershipOf($obj, string $type): array {
+        if ($type !== 'users') {
+            return [];
+        }
+
+        return array_map(
+            fn($domain) => 'principals/domains/' . (string) $domain['domain_id'],
+            (array) ($obj['domains'] ?? [])
+        );
     }
 
     private function principalsByPrefixQuery(string $type): array {
@@ -103,7 +139,7 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
             return null;
         }
 
-        $obj = $this->collectionMap[$type]->findOne([ '_id' => $objectId ]);
+        $obj = $this->findPrincipalDocument($type, $objectId);
         if (!$obj) {
             return null;
         }
@@ -131,7 +167,7 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
             $this->assertUserBelongsToDomain($obj, $domainId);
 
             $domainIds = array_column((array) $obj['domains'], 'domain_id');
-            $obj['domains'] = $this->db->domains->find([ '_id' => [ '$in' => $domainIds ]]);
+            $obj['domains'] = $this->findPrincipalDocuments('domains', $domainIds);
         }
 
         return $obj;
@@ -151,10 +187,49 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
 
     private function attachResourceDomain($obj) {
         if (isset($obj['domain'])) {
-            $obj['domain'] = $this->db->domains->findOne([ '_id' => $obj['domain'] ]);
+            $obj['domain'] = $obj['domain'] instanceof \MongoDB\BSON\ObjectId
+                ? $this->findPrincipalDocument('domains', $obj['domain'])
+                : null;
         }
 
         return $obj;
+    }
+
+    /**
+     * A copy of the memoized document: callers enrich it in place.
+     */
+    function findPrincipalDocument(string $type, \MongoDB\BSON\ObjectId $id) {
+        $key = (string) $id;
+        if (!isset($this->documentsById[$type][$key])) {
+            $document = $this->collectionMap[$type]->findOne([ '_id' => $id ]);
+            if (!$document) {
+                return null;
+            }
+            $this->documentsById[$type][$key] = $document;
+        }
+
+        return clone $this->documentsById[$type][$key];
+    }
+
+    /**
+     * The documents of $ids that exist, in the order of $ids, reading only the ones not
+     * memoized yet, in a single query.
+     */
+    private function findPrincipalDocuments(string $type, array $ids): array {
+        $missingIds = array_values(array_filter(
+            $ids,
+            fn($id) => !isset($this->documentsById[$type][(string) $id])
+        ));
+        if (!empty($missingIds)) {
+            foreach ($this->collectionMap[$type]->find([ '_id' => [ '$in' => $missingIds ]]) as $document) {
+                $this->documentsById[$type][(string) $document['_id']] = $document;
+            }
+        }
+
+        return array_values(array_map(
+            fn($id) => clone $this->documentsById[$type][(string) $id],
+            array_filter($ids, fn($id) => isset($this->documentsById[$type][(string) $id]))
+        ));
     }
 
     private function assertUserBelongsToDomain($obj, string $domainId): void {
@@ -408,7 +483,7 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
     }
 
     private function collectionMemberPrincipals(string $type, string $id): array {
-        $res = $this->collectionMap[$type]->findOne([ '_id' => new \MongoDB\BSON\ObjectId($id)], [ 'projection' => [ 'members.member.id' => 1 ]]);
+        $res = $this->findPrincipalDocument($type, new \MongoDB\BSON\ObjectId($id));
 
         if (!$res || !isset($res['members'])) {
             return [];
@@ -433,17 +508,9 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
             return [];
         }
 
-        $user = $this->db->users->findOne(
-            [ '_id' => new \MongoDB\BSON\ObjectId($id) ],
-            [ 'projection' => [ 'domains' => 1 ]]
-        );
+        $user = $this->findPrincipalDocument('users', new \MongoDB\BSON\ObjectId($id));
 
-        $principals = [];
-        foreach ($user['domains'] as $domain) {
-            $principals[] = 'principals/domains/' . (string)$domain['domain_id'];
-        }
-
-        return $principals;
+        return $this->groupMembershipOf($user, $type);
     }
 
     function setGroupMemberSet($principal, array $members) {
@@ -661,7 +728,11 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
         return new AuthTenant($teamCalendar['_id'], (string) $teamCalendar['domainId'], $tenantType);
     }
 
-    private function objectToPrincipal($obj, $type) {
+    /**
+     * @param ?array $groupMembership the group principal URIs of $obj, read through
+     *                                getGroupMembership() when null
+     */
+    private function objectToPrincipal($obj, $type, ?array $groupMembership = null) {
         $principal = null;
         $principalUri = 'principals/' . $type . '/' . $obj['_id'];
 
@@ -676,12 +747,14 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
                 $principal = $this->teamCalendarToPrincipal($obj);
                 break;
             case "domains":
-                $principal = $this->domainToPrincipal($obj, $principalUri);
+                $principal = $this->domainToPrincipal($obj);
                 break;
         }
 
         $principal['uri'] = $principalUri;
-        $principal['groupPrincipals'] = $this->groupPrincipalsFor($principalUri);
+        $principal['groupPrincipals'] = $this->groupPrincipalsFor(
+            $groupMembership ?? $this->getGroupMembership($principalUri)
+        );
 
         return $principal;
     }
@@ -754,18 +827,18 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
         return $principal;
     }
 
-    private function domainToPrincipal($obj, string $principalUri): array {
+    private function domainToPrincipal($obj): array {
         return [
             'id' => (string)$obj['_id'],
             '{DAV:}displayname' => isset($obj['name']) ? $obj['name'] : "",
-            'administrators' => $this->getAdministratorsForGroup($principalUri),
+            'administrators' => $this->administratorPrincipals($obj),
         ];
     }
 
-    private function groupPrincipalsFor(string $principalUri): array {
+    private function groupPrincipalsFor(array $groupMembership): array {
         $groupPrincipals = [];
 
-        foreach ($this->getGroupMembership($principalUri) as $groupPrincipal) {
+        foreach ($groupMembership as $groupPrincipal) {
             $groupPrincipals[] = $this->groupPrincipals[$groupPrincipal] ??= [
                 'uri' => $groupPrincipal,
                 'administrators' => $this->getAdministratorsForGroup($groupPrincipal)
@@ -1048,21 +1121,19 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
 
     private function getAdministratorsForGroup($principal) {
         $parts = explode('/', $principal);
-        $administrators = [];
-
-        if ($parts[1] === 'domains') {
-            $domain = $this->db->domains->findOne(
-                [ '_id' => new \MongoDB\BSON\ObjectId($parts[2]) ],
-                [ 'projection' => [ 'administrators' => 1 ]]
-            );
-
-            if ($domain && isset($domain['administrators'])) {
-                foreach ($domain['administrators'] as $administrator) {
-                    $administrators[] = 'principals/users/' . (string)$administrator['user_id'];
-                }
-            }
+        if ($parts[1] !== 'domains') {
+            return [];
         }
 
-        return $administrators;
+        $domain = $this->findPrincipalDocument('domains', new \MongoDB\BSON\ObjectId($parts[2]));
+
+        return $domain ? $this->administratorPrincipals($domain) : [];
+    }
+
+    private function administratorPrincipals($domain): array {
+        return array_map(
+            fn($administrator) => 'principals/users/' . (string)$administrator['user_id'],
+            (array) ($domain['administrators'] ?? [])
+        );
     }
 }

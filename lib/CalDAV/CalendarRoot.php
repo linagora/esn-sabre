@@ -1,6 +1,7 @@
 <?php
 
 namespace ESN\CalDAV;
+use \ESN\DAVACL\PrincipalBackend\PrincipalDocumentLookup;
 use \ESN\Utils\AuthTenant;
 
 
@@ -70,7 +71,7 @@ class CalendarRoot extends \Sabre\DAV\Collection {
             return null;
         }
 
-        $res = $this->db->users->findOne(['_id' => $mongoName], ['projection' => ['domains.domain_id' => 1]]);
+        $res = $this->findPrincipalDocument('users', $mongoName, ['domains.domain_id' => 1]);
         if ($res) {
             $domainId = $this->authTenant?->domainId;
             if (!$domainId)
@@ -83,7 +84,7 @@ class CalendarRoot extends \Sabre\DAV\Collection {
             return new CalendarHome($this->caldavBackend, $principal);
         }
 
-        $res = $this->db->resources->findOne(['_id' => $mongoName], ['projection' => ['domain' => 1]]);
+        $res = $this->findPrincipalDocument('resources', $mongoName, ['domain' => 1]);
         if ($res) {
             $domainId = $this->authTenant?->domainId;
             if (!$domainId)
@@ -95,7 +96,7 @@ class CalendarRoot extends \Sabre\DAV\Collection {
             return new CalendarHome($this->caldavBackend, $principal);
         }
 
-        $res = $this->db->team_calendars->findOne(['_id' => $mongoName], ['projection' => ['domainId' => 1]]);
+        $res = $this->findPrincipalDocument('team-calendars', $mongoName, ['domainId' => 1]);
         if ($res) {
             $domainId = $this->authTenant?->domainId;
             if (!$domainId)
@@ -108,5 +109,17 @@ class CalendarRoot extends \Sabre\DAV\Collection {
         }
 
         throw new \Sabre\DAV\Exception\NotFound('Principal with name ' . $name . ' not found');
+    }
+
+    /**
+     * Through the principal backend when it can: the principal of the calendar home is
+     * resolved afterwards, and its backend then reuses the document read here.
+     */
+    private function findPrincipalDocument(string $type, \MongoDB\BSON\ObjectId $id, array $projection) {
+        if ($this->principalBackend instanceof PrincipalDocumentLookup) {
+            return $this->principalBackend->findPrincipalDocument($type, $id);
+        }
+
+        return $this->db->{str_replace('-', '_', $type)}->findOne(['_id' => $id], ['projection' => $projection]);
     }
 }

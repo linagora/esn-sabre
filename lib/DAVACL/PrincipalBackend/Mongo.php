@@ -81,14 +81,30 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
             return [];
         }
 
+        // Streamed, not memoized: the listing can hold every user of the domain. Each
+        // document already carries its group membership, which is not read again.
         $principals = [];
         $res = $this->collectionMap[$type]->find($this->principalsByPrefixQuery($type));
         foreach ($res as $obj) {
-            $this->documentsById[$type][(string) $obj['_id']] = $obj;
-            $principals[] = $this->objectToPrincipal(clone $obj, $type);
+            $principals[] = $this->objectToPrincipal($obj, $type, $this->groupMembershipOf($obj, $type));
         }
 
         return $principals;
+    }
+
+    /**
+     * The group membership a raw principal document holds: its domains for a user. Not to
+     * be called once enrichPrincipalObject() has replaced them with the domain documents.
+     */
+    private function groupMembershipOf($obj, string $type): array {
+        if ($type !== 'users') {
+            return [];
+        }
+
+        return array_map(
+            fn($domain) => 'principals/domains/' . (string) $domain['domain_id'],
+            (array) ($obj['domains'] ?? [])
+        );
     }
 
     private function principalsByPrefixQuery(string $type): array {
@@ -494,10 +510,7 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
 
         $user = $this->findPrincipalDocument('users', new \MongoDB\BSON\ObjectId($id));
 
-        return array_map(
-            fn($domain) => 'principals/domains/' . (string)$domain['domain_id'],
-            (array) ($user['domains'] ?? [])
-        );
+        return $this->groupMembershipOf($user, $type);
     }
 
     function setGroupMemberSet($principal, array $members) {
@@ -715,7 +728,11 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
         return new AuthTenant($teamCalendar['_id'], (string) $teamCalendar['domainId'], $tenantType);
     }
 
-    private function objectToPrincipal($obj, $type) {
+    /**
+     * @param ?array $groupMembership the group principal URIs of $obj, read through
+     *                                getGroupMembership() when null
+     */
+    private function objectToPrincipal($obj, $type, ?array $groupMembership = null) {
         $principal = null;
         $principalUri = 'principals/' . $type . '/' . $obj['_id'];
 
@@ -735,7 +752,9 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
         }
 
         $principal['uri'] = $principalUri;
-        $principal['groupPrincipals'] = $this->groupPrincipalsFor($principalUri);
+        $principal['groupPrincipals'] = $this->groupPrincipalsFor(
+            $groupMembership ?? $this->getGroupMembership($principalUri)
+        );
 
         return $principal;
     }
@@ -816,10 +835,10 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
         ];
     }
 
-    private function groupPrincipalsFor(string $principalUri): array {
+    private function groupPrincipalsFor(array $groupMembership): array {
         $groupPrincipals = [];
 
-        foreach ($this->getGroupMembership($principalUri) as $groupPrincipal) {
+        foreach ($groupMembership as $groupPrincipal) {
             $groupPrincipals[] = $this->groupPrincipals[$groupPrincipal] ??= [
                 'uri' => $groupPrincipal,
                 'administrators' => $this->getAdministratorsForGroup($groupPrincipal)

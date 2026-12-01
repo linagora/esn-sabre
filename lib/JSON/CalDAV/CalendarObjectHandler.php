@@ -518,6 +518,13 @@ class CalendarObjectHandler {
             return $vObject;
         }
 
+        // Without any recurrence, expand() would only copy the object to give
+        // what the normalizer gives in place.
+        $nonRecurringNormalizer = new NonRecurringEventNormalizer();
+        if ($nonRecurringNormalizer->supports($vObject)) {
+            return $nonRecurringNormalizer->normalize($vObject, $start, $end);
+        }
+
         // When a master exists, the expansion is authoritative: it may be empty when
         // no occurrence falls in the range (e.g. the only one was moved out by an override).
         $expandedObject = $this->expand($vObject, $start, $end);

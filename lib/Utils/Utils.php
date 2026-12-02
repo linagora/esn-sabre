@@ -223,8 +223,24 @@ class Utils {
      * @return \Sabre\VObject\Component\VCalendar
      */
     static function hidePrivateEventInfoForUser($vCalendar, $parentNode, $userPrincipal) {
+        return self::hidePrivateEventInfo($vCalendar, fn () => self::hidesPrivateEventsFrom($parentNode, $userPrincipal));
+    }
+
+    /**
+     * The event as a subscriber reads it through its subscription: see hidesPrivateEventsFrom().
+     *
+     * @param string|null $sourceOwner The principal whose calendar home holds the subscribed calendar
+     */
+    static function hidePrivateEventInfoForSubscriber($vCalendar, $sourceOwner, $subscriberPrincipal) {
+        return self::hidePrivateEventInfo(
+            $vCalendar,
+            fn () => self::subscriptionHidesPrivateEventsFrom($sourceOwner, $subscriberPrincipal)
+        );
+    }
+
+    private static function hidePrivateEventInfo($vCalendar, callable $hidesPrivateEvents) {
         $events = self::privacyComponents($vCalendar);
-        $hidden = self::hiddenPrivateEvents($events, $parentNode, $userPrincipal);
+        $hidden = self::hiddenPrivateEvents($events, $hidesPrivateEvents);
         if (!$hidden) {
             return $vCalendar;
         }
@@ -314,7 +330,7 @@ class Utils {
     /**
      * @return array spl_object_id => true, for each of these events hidden from the user
      */
-    private static function hiddenPrivateEvents(array $events, $parentNode, $userPrincipal) {
+    private static function hiddenPrivateEvents(array $events, callable $hidesPrivateEvents) {
         $hidden = [];
         // Whether the calendar hides its private events from the user does not
         // depend on the event: asked once, and only if one is private.
@@ -325,7 +341,7 @@ class Utils {
                 continue;
             }
 
-            $hides ??= self::hidesPrivateEventsFrom($parentNode, $userPrincipal);
+            $hides ??= $hidesPrivateEvents();
             if (!$hides) {
                 return [];
             }
@@ -438,7 +454,7 @@ class Utils {
 
         // For subscriptions, check against the source calendar owner
         if (method_exists($node, 'getSourceOwner')) {
-            return $node->getSourceOwner() !== $userPrincipal;
+            return self::subscriptionHidesPrivateEventsFrom($node->getSourceOwner(), $userPrincipal);
         }
 
         if (self::isTeamCalendarReadByMember($node, $userPrincipal)) {
@@ -446,6 +462,13 @@ class Utils {
         }
 
         return $node->getOwner() !== $userPrincipal;
+    }
+
+    /**
+     * A subscription only shows its private events in full to the owner of the subscribed calendar.
+     */
+    static function subscriptionHidesPrivateEventsFrom($sourceOwner, $userPrincipal) {
+        return $userPrincipal !== PrivatePrincipalBackend::TECHNICAL_PRINCIPAL && $sourceOwner !== $userPrincipal;
     }
 
     /**

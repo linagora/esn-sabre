@@ -352,17 +352,45 @@ class EventRealTimePlugin extends \ESN\Publisher\RealTimePlugin {
             return;
         }
         // Subscribers read the calendar through its public right: with free/busy only, the events are reduced alike
-        if (method_exists($calendar, 'getPublicRight')
-            && $calendar->getPublicRight() === '{' . \Sabre\CalDAV\Plugin::NS_CALDAV . '}read-free-busy') {
+        $freeBusy = method_exists($calendar, 'getPublicRight')
+            && $calendar->getPublicRight() === '{' . \Sabre\CalDAV\Plugin::NS_CALDAV . '}read-free-busy';
+        if ($freeBusy) {
             $dataMessage = $this->reduceToFreeBusy($dataMessage);
         }
+        // The owner of the calendar, as the read path names it (Subscription::getSourceOwner()): on a shared
+        // instance, the sharer and not the sharee, who never reads the sharer's private events in full
+        $sourceOwner = method_exists($calendar, 'getOwner') ? $calendar->getOwner() : null;
+        $fullMessage = $dataMessage;
+        // Reduced once, on the first subscriber from whom private events are hidden, for all of them
+        $hiddenMessage = null;
 
         foreach($subscribers as $subscriber) {
+            // The free/busy skeleton already carries no detail: hiding it again would drop TRANSP and STATUS
+            $dataMessage = $freeBusy || !Utils::subscriptionHidesPrivateEventsFrom($sourceOwner, $subscriber['principaluri'])
+                ? $fullMessage
+                : ($hiddenMessage ??= $this->hidePrivateEventsFromSubscriber($fullMessage, $sourceOwner, $subscriber['principaluri']));
             $dataMessage['eventPath'] = Utils::objectPathFromUri($subscriber['principaluri'],  $subscriber['uri'], $options['objectUri']);
             $dataMessage['eventSourcePath'] = '/' . $options['eventSourcePath'];
 
             $this->createMessage($this->EVENT_TOPICS['EVENT_'.$options['action']], $dataMessage);
         }
+    }
+
+    /**
+     * Every subscriber from whom private events are hidden gets the same reduced copy: the reduction
+     * does not depend on who they are.
+     */
+    private function hidePrivateEventsFromSubscriber(array $dataMessage, $sourceOwner, $subscriberPrincipal): array {
+        $event = $dataMessage['event'];
+        $dataMessage['event'] = Utils::hidePrivateEventInfoForSubscriber($event, $sourceOwner, $subscriberPrincipal);
+        if ($dataMessage['event'] !== $event && isset($dataMessage['rawEvent'])) {
+            $dataMessage['rawEvent'] = $this->ensureRequiredFields($dataMessage['event'])->serialize();
+        }
+        if (isset($dataMessage['old_event'])) {
+            $dataMessage['old_event'] = Utils::hidePrivateEventInfoForSubscriber($dataMessage['old_event'], $sourceOwner, $subscriberPrincipal);
+        }
+
+        return $dataMessage;
     }
 
     private function notifyInvites($invites, $dataMessage, $options) {

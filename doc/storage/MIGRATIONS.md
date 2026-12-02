@@ -104,3 +104,14 @@ Recurring events whose stored `lastoccurence` is at or after 2038-01-01 get thei
 that `calendardata` is unchanged, so concurrent DAV writes keep their value. Objects that cannot be parsed are logged
 by ID and left untouched.
 
+## Version 9 — Store every email of the contacts
+
+Upgrades database version `8` to `9`. Existing documents in the `cards` collection stored without an `emails` field
+get it from their `carddata`, matching contact creation and update: every `EMAIL` value, trimmed, a leading `mailto:`
+removed in any case, empty ones and duplicates left out. The `email` lookup of the contact routes matches this field,
+so it misses a contact until the contact is migrated.
+
+Contact payloads, ETags, modification times, sync tokens and change history remain unchanged. Each update checks that
+the vCard payload is unchanged and the field still missing, so concurrent DAV updates keep their value. Contacts are
+read in `_id` order and updated in batches of at most 500. Missing or invalid vCard data is skipped with a WARNING
+containing the contact ID, and is not retried once version `9` is saved.

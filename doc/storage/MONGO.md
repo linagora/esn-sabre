@@ -125,6 +125,9 @@ trimmed: accents and case are ignored by the collation of its index rather than 
 
 Email sort field: `email_sort` (trimmed preferred email or `""`).
 
+Emails field: `emails`, every `EMAIL` value of the card, trimmed, a leading `mailto:` removed in any case, empty ones
+and duplicates left out, case kept. It serves the `email` lookup of the contact routes.
+
 **Class:** `CardDAV\Backend\Mongo`  
 **Indexes:** `{ addressbookid, uri }` — also serves `{ addressbookid }` alone;
 `{ addressbookid, fn, _id }` — supports paginated `sort=fn` listings with a stable tie-breaker;
@@ -137,6 +140,9 @@ collation and recreating this index under another name, stored values staying as
 
 `{ addressbookid, email_sort, _id }` uses the same collation for `sort=email` in both directions.
 Empty emails sort before non-empty emails in ascending order, and after them in descending order.
+
+`{ addressbookid, emails }` named `addressbookid_1_emails_1_en_strength1`, with the same collation, finds the contacts
+holding an email in one or several address books (`email=`), ignoring case.
 
 ---
 
@@ -227,6 +233,8 @@ db.cards.createIndex({ addressbookid: 1, fn_sort: 1, _id: 1 },
   { name: "addressbookid_1_fn_sort_1__id_1_en_strength1", collation: { locale: "en", strength: 1 } });
 db.cards.createIndex({ addressbookid: 1, email_sort: 1, _id: 1 },
   { name: "addressbookid_1_email_sort_1__id_1_en_strength1", collation: { locale: "en", strength: 1 } });
+db.cards.createIndex({ addressbookid: 1, emails: 1 },
+  { name: "addressbookid_1_emails_1_en_strength1", collation: { locale: "en", strength: 1 } });
 db.sharedaddressbooks.createIndex({ addressbookid: 1, share_href: 1 });
 db.sharedaddressbooks.createIndex({ principaluri: 1 });
 db.addressbooksubscriptions.createIndex({ principaluri: 1 });

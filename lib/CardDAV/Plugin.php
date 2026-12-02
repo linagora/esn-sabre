@@ -816,6 +816,10 @@ class Plugin extends \ESN\JSON\BasePlugin {
             throw new Forbidden('Only the owner of an address book home can list its contacts');
         }
 
+        if (isset($queryParams['email'])) {
+            return $this->getAggregatedContactsByEmail($nodePath, $node, $queryParams);
+        }
+
         $sort = $this->contactsPageSort($queryParams);
         $order = $this->contactsPageOrder($queryParams);
         $page = $node->getContactsPage(
@@ -828,6 +832,27 @@ class Plugin extends \ESN\JSON\BasePlugin {
         );
 
         return [200, $this->contactsPageResult($nodePath, $page)];
+    }
+
+    /**
+     * Lists the contacts of the address books of getAggregatedContacts whose preferred email is the given one, ignoring
+     * case. A lookup rather than a listing: it is neither paginated nor sorted.
+     */
+    private function getAggregatedContactsByEmail($nodePath, AddressBookHome $node, array $queryParams) {
+        foreach (['limit', 'after', ContactSort::PARAMETER, SortOrder::PARAMETER] as $name) {
+            if (isset($queryParams[$name])) {
+                throw new BadRequest('email cannot be used with limit, after, sort or order');
+            }
+        }
+
+        $email = $queryParams['email'];
+        if (!is_string($email) || trim($email) === '') {
+            throw new BadRequest('email must be a non-empty string');
+        }
+
+        $items = $node->getContactsByEmail(ContactSources::fromQueryParameters($queryParams), trim($email), $this->canReadContactSource(...));
+
+        return [200, $this->contactsPageResult($nodePath, [ 'items' => $items, 'next' => null ])];
     }
 
     private function canReadContactSource(string $path): bool {

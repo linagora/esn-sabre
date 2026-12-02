@@ -357,6 +357,12 @@ full name in descending order, with `_id` descending to break equal-name ties.
 falling back to the first email; equal preferences keep the first email. Missing emails
 sort first for `asc`, last for `desc`. Existing cards require `email_sort` to be populated before enabling email sorting.
 
+**Find by email:** `email=alice@example.org` returns, in one response, every contact of the same address books
+whose preferred email is the given one, ignoring case. The value is trimmed and matched exactly (no partial match,
+no pattern); other emails and properties of a contact are not searched. The response has no `next` and is not
+sorted. `delegate`, `share`, `domainMember` and `domainContacts` select the address books as for the listing. An
+empty or blank `email`, or `email` with `limit`, `after`, `sort` or `order`, gets a 400.
+
 ## POST /addressbooks/{addressbookHomeId}.json
 
 Create an address book in the specified addressbook home.

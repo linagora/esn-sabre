@@ -470,6 +470,37 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
         return $cards;
     }
 
+    /**
+     * Cards of several address books whose preferred email is the given one, ignoring case, read in one query
+     * whatever their number.
+     */
+    function getCardsOfAddressBooksByEmail(array $addressBookIds, string $email) {
+        if (!$addressBookIds) {
+            return [];
+        }
+
+        $query = [
+            'addressbookid' => [ '$in' => array_map(fn($id) => new \MongoDB\BSON\ObjectId($id), array_values($addressBookIds)) ],
+            'email_sort' => $email
+        ];
+        $options = [
+            'projection' => [ 'addressbookid' => 1, 'uri' => 1, 'carddata' => 1, 'etag' => 1 ],
+            // Served by the email sort index, whose collation makes the match ignore case
+            'collation' => self::CONTACT_SORT_COLLATION
+        ];
+
+        $cards = [];
+        foreach ($this->db->selectCollection($this->cardsTableName)->find($query, $options) as $card) {
+            $cards[] = [
+                'addressbookid' => (string)$card['addressbookid'],
+                'uri' => $card['uri'],
+                'carddata' => $card['carddata'],
+                'etag' => $card['etag']
+            ];
+        }
+        return $cards;
+    }
+
     function getCardCount($addressBookId) {
         $query = [ 'addressbookid' => new \MongoDB\BSON\ObjectId($addressBookId) ];
         $collection = $this->db->selectCollection($this->cardsTableName);

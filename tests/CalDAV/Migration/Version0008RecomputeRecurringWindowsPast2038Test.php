@@ -62,7 +62,7 @@ class Version0008RecomputeRecurringWindowsPast2038Test extends TestCase
         $this->assertSame(strtotime(CalendarDataNormalizer::OPEN_END), $object(2)['lastoccurence']);
         $this->assertSame(2, $object(3)['lastoccurence']);
         $this->assertSame(Version0008RecomputeRecurringWindowsPast2038::FORMER_CAP, $object(4)['lastoccurence']);
-        $this->assertSame(8, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
+        $this->assertSame(9, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
         $this->assertTrue($this->logs->hasWarningThatContains('Skipping calendar object'));
         $this->assertFalse($this->logs->hasErrorRecords());
     }

@@ -345,6 +345,14 @@ class SharedCalendar extends \Sabre\CalDAV\SharedCalendar {
 
     }
 
+    /**
+     * The principal whose calendar home holds this instance: the sharee on a shared instance,
+     * whereas getOwner() names the sharer.
+     */
+    function getInstancePrincipal() {
+        return $this->calendarInfo['principaluri'];
+    }
+
     function getOwner() {
         $sharees = $this->getInvites();
 

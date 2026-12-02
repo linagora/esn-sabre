@@ -750,6 +750,35 @@ class SharedCalendarTest extends \PHPUnit\Framework\TestCase {
         $this->assertEquals($sharedCalendarESN->getOwner(), 'principals/user/54b64eadf6d7d8e41d263e0f');
     }
 
+    function testPrivateEventsOfAPublicTeamCalendarStayHiddenFromOthersReadingAMemberInstance() {
+        $member = 'principals/users/54b64eadf6d7d8e41d263e0e';
+        $other = 'principals/users/54b64eadf6d7d8e41d263e0d';
+        list($instance) = $this->sharedCalendarWithObjects([
+            'principaluri' => $member,
+            'share-access' => \Sabre\DAV\Sharing\Plugin::ACCESS_READ,
+        ], [
+            new \Sabre\DAV\Xml\Element\Sharee([
+                'href'      => 'principals/team-calendars/64b64eadf6d7d8e41d263e0f',
+                'principal' => 'principals/team-calendars/64b64eadf6d7d8e41d263e0f',
+                'access'    => \Sabre\DAV\Sharing\Plugin::ACCESS_SHAREDOWNER,
+            ]),
+            new \Sabre\DAV\Xml\Element\Sharee([
+                'href'      => 'mailto:member@example.org',
+                'principal' => $member,
+                'access'    => \Sabre\DAV\Sharing\Plugin::ACCESS_READ,
+            ]),
+        ], '{DAV:}read', 0);
+
+        // Every authenticated user reads the member's instance of a public team calendar
+        $this->assertContains(
+            ['privilege' => '{DAV:}read', 'principal' => '{DAV:}authenticated', 'protected' => true],
+            $instance->getACL()
+        );
+        $this->assertEquals($member, $instance->getInstancePrincipal());
+        $this->assertFalse(\ESN\Utils\Utils::hidesPrivateEventsFrom($instance, $member));
+        $this->assertTrue(\ESN\Utils\Utils::hidesPrivateEventsFrom($instance, $other));
+    }
+
     public static function childListingCases(): array {
         $teamMember = new \Sabre\DAV\Xml\Element\Sharee([
             'href'      => 'mailto:bob@example.org',

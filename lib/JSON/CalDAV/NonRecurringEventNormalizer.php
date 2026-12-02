@@ -38,14 +38,19 @@ class NonRecurringEventNormalizer {
         $utcStart = \DateTimeImmutable::createFromInterface($start)->setTimezone($utc);
         $utcEnd = \DateTimeImmutable::createFromInterface($end)->setTimezone($utc);
 
-        $isKept = fn($component) => $component instanceof VEvent && $component->isInTimeRange($utcStart, $utcEnd);
         $components = $vObject->getComponents();
-        $kept = array_filter($components, $isKept);
+        $events = array_filter($components, fn($component) => $component instanceof VEvent);
+        $dates = array_map(fn(VEvent $vevent) => EventDates::of($vevent), $events);
+        $kept = array_filter(
+            $events,
+            fn($key) => $dates[$key]->overlaps($utcStart, $utcEnd),
+            ARRAY_FILTER_USE_KEY
+        );
 
         // Converted while the VTIMEZONEs their TZIDs refer to are still there.
-        array_walk($kept, function (VEvent $vevent) {
-            $this->convertToUtc($vevent);
-            $this->replaceInvertedEnd($vevent);
+        array_walk($kept, function (VEvent $vevent, $key) use ($dates) {
+            $this->convertToUtc($vevent, $dates[$key]);
+            $this->replaceInvertedEnd($vevent, $dates[$key]);
         });
         $dropped = array_filter($components, fn($component) => !in_array($component, $kept, true));
         if ($dropped) {
@@ -60,21 +65,25 @@ class NonRecurringEventNormalizer {
         return isset($vevent->{'RECURRENCE-ID'}) || isset($vevent->RRULE) || isset($vevent->RDATE);
     }
 
-    private function convertToUtc(VObject\Component $component): void {
+    private function convertToUtc(VObject\Component $component, EventDates $dates): void {
         foreach ($component->children() as $child) {
             if ($child instanceof DateTimeProperty && $child->hasTime()) {
-                $this->convertDateTimeToUtc($child);
+                $this->convertDateTimeToUtc($child, $dates->dateTimesOf($child));
             } elseif ($child instanceof VObject\Component) {
-                $this->convertToUtc($child);
+                $this->convertToUtc($child, $dates);
             }
         }
     }
 
-    private function convertDateTimeToUtc(DateTimeProperty $property): void {
+    /**
+     * @param \DateTimeImmutable[]|null $parsedDateTimes its values read in UTC
+     *     when already parsed, so that they are not parsed again
+     */
+    private function convertDateTimeToUtc(DateTimeProperty $property, ?array $parsedDateTimes): void {
         if ($this->isUtc($property)) {
             return;
         }
-        $dateTimes = $property->getDateTimes(new \DateTimeZone('UTC'));
+        $dateTimes = $parsedDateTimes ?? $property->getDateTimes(new \DateTimeZone('UTC'));
         // setDateTimes() matches the other values to the zone of the first.
         $dateTimes[0] = $dateTimes[0]->setTimezone(new \DateTimeZone('UTC'));
         $property->setDateTimes($dateTimes);
@@ -94,9 +103,8 @@ class NonRecurringEventNormalizer {
             );
     }
 
-    private function replaceInvertedEnd(VEvent $vevent): void {
-        if ($vevent->DTEND instanceof DateTimeProperty && $vevent->DTSTART instanceof DateTimeProperty
-            && $vevent->DTEND->getDateTime() < $vevent->DTSTART->getDateTime()) {
+    private function replaceInvertedEnd(VEvent $vevent, EventDates $dates): void {
+        if ($dates->endsBeforeItStarts()) {
             $end = clone $vevent->DTSTART;
             $end->name = 'DTEND';
             unset($vevent->DTEND);

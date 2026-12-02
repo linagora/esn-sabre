@@ -830,6 +830,91 @@ class EventRealTimePluginTest extends \PHPUnit\Framework\TestCase {
         $this->assertSame($readsDetails, str_contains($messages[0]['data']['rawEvent'], 'Secret'));
     }
 
+    public static function privateClassifications(): array {
+        return ['PRIVATE' => ['PRIVATE'], 'CONFIDENTIAL' => ['CONFIDENTIAL']];
+    }
+
+    #[DataProvider('privateClassifications')]
+    function testSubscribersOfAReadablePublicCalendarGetItsPrivateEventsReduced(string $class) {
+        $plugin = $this->pluginWithCalendarsForUser([]);
+        $calendar = new class() {
+            function getSubscribers() { return [
+                ['principaluri' => 'principals/users/sub1', 'uri' => 'sub-cal'],
+                ['principaluri' => 'principals/users/sub2', 'uri' => 'sub-cal'],
+            ]; }
+            function getPublicRight() { return '{DAV:}read'; }
+            function getOwner() { return 'principals/users/owner'; }
+        };
+        $dataMessage = $this->privateEventMessage($class);
+
+        (new \ReflectionMethod(EventRealTimePlugin::class, 'notifySubscribers'))->invoke($plugin, $calendar, $dataMessage, $this->subscriberOptions());
+
+        $messages = $plugin->getMessages();
+        $this->assertCount(2, $messages);
+        foreach ($messages as $message) {
+            foreach ([$message['data']['event']->serialize(), $message['data']['rawEvent'], $message['data']['old_event']->serialize()] as $ics) {
+                $this->assertStringNotContainsString('Secret', $ics);
+                $this->assertStringContainsString('SUMMARY:Busy', $ics);
+                $this->assertStringContainsString('DTSTART:20160209T113000Z', $ics);
+            }
+            $this->assertStringContainsString('DTSTAMP:', $message['data']['rawEvent']);
+        }
+        $this->assertSame(['/calendars/sub1/sub-cal/e.ics', '/calendars/sub2/sub-cal/e.ics'], $this->eventPaths($plugin));
+        // The message of the owner and of the sharees keeps the event as written
+        $this->assertStringContainsString('Secret new', $dataMessage['event']->serialize());
+    }
+
+    function testOwnerSubscribedToTheirOwnCalendarGetsItsPrivateEventsInFull() {
+        $plugin = $this->pluginWithCalendarsForUser([]);
+        $calendar = new class() {
+            function getSubscribers() { return [['principaluri' => 'principals/users/owner', 'uri' => 'sub-cal']]; }
+            function getPublicRight() { return '{DAV:}read'; }
+            function getOwner() { return 'principals/users/owner'; }
+        };
+
+        (new \ReflectionMethod(EventRealTimePlugin::class, 'notifySubscribers'))
+            ->invoke($plugin, $calendar, $this->privateEventMessage('PRIVATE'), $this->subscriberOptions());
+
+        $data = $plugin->getMessages()[0]['data'];
+        $this->assertStringContainsString('SUMMARY:Secret new', $data['event']->serialize());
+        $this->assertStringContainsString('SUMMARY:Secret new', $data['rawEvent']);
+        $this->assertStringContainsString('SUMMARY:Secret old', $data['old_event']->serialize());
+    }
+
+    function testShareeSubscribedToItsSharedInstanceGetsTheSharersPrivateEventsReduced() {
+        $plugin = $this->pluginWithCalendarsForUser([]);
+        // On a shared instance, the sharee's home holds the calendar but the sharer owns it
+        $calendar = new class() {
+            function getSubscribers() { return [['principaluri' => 'principals/users/sharee', 'uri' => 'sub-cal']]; }
+            function getPublicRight() { return '{DAV:}read'; }
+            function getInstancePrincipal() { return 'principals/users/sharee'; }
+            function getOwner() { return 'principals/users/owner'; }
+        };
+
+        (new \ReflectionMethod(EventRealTimePlugin::class, 'notifySubscribers'))
+            ->invoke($plugin, $calendar, $this->privateEventMessage('PRIVATE'), $this->subscriberOptions());
+
+        $data = $plugin->getMessages()[0]['data'];
+        $this->assertStringNotContainsString('Secret', $data['event']->serialize());
+        $this->assertStringNotContainsString('Secret', $data['rawEvent']);
+        $this->assertStringNotContainsString('Secret', $data['old_event']->serialize());
+    }
+
+    private function privateEventMessage(string $class): array {
+        $event = fn($summary) => "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:e\r\nDTSTART:20160209T113000Z\r\n"
+            . "CLASS:$class\r\nSUMMARY:$summary\r\nLOCATION:Secret place\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+        return [
+            'event' => \Sabre\VObject\Reader::read($event('Secret new')),
+            'rawEvent' => $event('Secret new'),
+            'old_event' => \Sabre\VObject\Reader::read($event('Secret old')),
+        ];
+    }
+
+    private function subscriberOptions(): array {
+        return ['objectUri' => 'e.ics', 'eventSourcePath' => 'calendars/owner/cal/e.ics', 'action' => 'CREATED'];
+    }
+
     private function pluginWithCalendarsForUser(array $calendarsForUser) {
         $backend = $this->createMock(\Sabre\CalDAV\Backend\BackendInterface::class);
         $backend->method('getCalendarsForUser')->willReturnMap($calendarsForUser);

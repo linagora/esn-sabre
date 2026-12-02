@@ -133,6 +133,27 @@ class AddressBookHome extends \Sabre\CardDAV\AddressBookHome {
     }
 
     /**
+     * The contacts of the address books of getContactsPage whose preferred email is the given one, ignoring case,
+     * read in one query.
+     *
+     * @return array [ [ 'path', 'etag', 'carddata' ], ... ]
+     */
+    function getContactsByEmail(ContactSources $sources, string $email, callable $canRead): array {
+        $paths = $this->aggregatedAddressBookPaths($sources, $canRead);
+
+        $items = [];
+        foreach ($this->carddavBackend->getCardsOfAddressBooksByEmail(array_keys($paths), $email) as $card) {
+            $items[] = [
+                'path' => $paths[$card['addressbookid']] . '/' . $card['uri'],
+                'etag' => $card['etag'],
+                'carddata' => $card['carddata']
+            ];
+        }
+
+        return $items;
+    }
+
+    /**
      * DAV paths through which the owner reads the address books listed together, keyed by address book id.
      *
      * Own address books come first, then accepted delegations, subscriptions and domain address books: an address

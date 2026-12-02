@@ -541,4 +541,37 @@ class MongoTest extends AbstractDatabaseTestBase {
         }
         $this->fail('The listing does not end');
     }
+
+    function testCardsOfAddressBooksByEmailAreReadFromTheEmailIndex() {
+        $this->backend->ensureIndexes();
+        $otherBookId = $this->generateId();
+        $vcard = fn($email) => "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:x\r\nEMAIL:" . $email . "\r\nEND:VCARD\r\n";
+        $this->backend->createCard($this->bookId, 'alice1.vcf', $vcard('Alice@Example.org'));
+        $this->backend->createCard($otherBookId, 'alice2.vcf', $vcard('alice@example.org'));
+        $this->backend->createCard($this->bookId, 'bob.vcf', $vcard('bob@example.org'));
+
+        $command = null;
+        \ESN\DAV\MongoFindCounter::count('cards', function () use ($otherBookId, &$cards) {
+            $cards = $this->backend->getCardsOfAddressBooksByEmail([$this->bookId, $otherBookId], 'ALICE@example.org');
+        }, function ($find) use (&$command) {
+            $command = $find;
+            return true;
+        });
+
+        $this->assertEqualsCanonicalizing(['alice1.vcf', 'alice2.vcf'], array_map(fn($card) => $card['uri'], $cards));
+        $explain = $this->db->command(['explain' => ['find' => 'cards', 'filter' => $command->filter, 'collation' => $command->collation],
+            'verbosity' => 'queryPlanner'], ['typeMap' => ['root' => 'array', 'document' => 'array', 'array' => 'array']])->toArray()[0];
+        $this->assertContains('addressbookid_1_email_sort_1__id_1_en_strength1', $this->indexNames($explain['queryPlanner']['winningPlan']));
+    }
+
+    private function indexNames(array $plan): array {
+        $names = isset($plan['indexName']) ? [$plan['indexName']] : [];
+        foreach ($plan as $value) {
+            if (is_array($value)) {
+                $names = array_merge($names, $this->indexNames($value));
+            }
+        }
+
+        return $names;
+    }
 }

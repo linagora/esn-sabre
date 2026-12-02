@@ -336,6 +336,7 @@ ICS;
             public function __construct($owner) { $this->owner = $owner; }
             public function getOwner() { return $this->owner; }
             public function isSharedInstance() { return true; }
+            public function getInstancePrincipal() { return 'principals/users/member'; }
         };
 
         $userPrincipal = 'principals/users/member';
@@ -451,6 +452,27 @@ ICS;
         $this->assertTrue(Utils::isHiddenPrivateEvent($this->privateEvent(), $node, 'principals/users/other'));
     }
 
+    function testIsHiddenPrivateEventForOtherUserReadingAMemberInstanceOfTheTeamCalendar() {
+        $node = $this->teamCalendarMemberInstance('principals/users/member');
+
+        $this->assertTrue(Utils::isHiddenPrivateEvent($this->privateEvent(), $node, 'principals/users/other'));
+    }
+
+    function testIsHiddenPrivateEventForMemberReadingItsOwnInstanceOfTheTeamCalendar() {
+        $node = $this->teamCalendarMemberInstance('principals/users/member');
+
+        $this->assertFalse(Utils::isHiddenPrivateEvent($this->privateEvent(), $node, 'principals/users/member'));
+    }
+
+    function testIsHiddenPrivateEventForTeamCalendarInstanceWithoutInstancePrincipal() {
+        $node = new class() {
+            public function getOwner() { return 'principals/team-calendars/team'; }
+            public function isSharedInstance() { return true; }
+        };
+
+        $this->assertTrue(Utils::isHiddenPrivateEvent($this->privateEvent(), $node, 'principals/users/member'));
+    }
+
     function testIsHiddenPrivateEventForSubscriberOfTheTeamCalendar() {
         $node = new class() {
             public function getOwner() { return 'principals/users/subscriber'; }
@@ -491,6 +513,17 @@ ICS;
             'END:VCALENDAR',
             ''
         ]))->VEVENT;
+    }
+
+    private function teamCalendarMemberInstance($member) {
+        return new class($member) {
+            private $member;
+            public function __construct($member) { $this->member = $member; }
+            public function getOwner() { return 'principals/team-calendars/team'; }
+            public function isSharedInstance() { return true; }
+            public function getInstancePrincipal() { return $this->member; }
+            public function isReadEnabledSharee($principal) { return false; }
+        };
     }
 
     private function teamCalendarWithSharees(array $sharees) {

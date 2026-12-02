@@ -449,8 +449,9 @@ class Utils {
     }
 
     /**
-     * Team calendar members read it either through their shared instance, or through the team calendar
-     * itself, where they are sharees.
+     * Team calendar members read it either through their own shared instance, or through the team calendar
+     * itself, where they are sharees. A member's instance is readable by others too (public right,
+     * free/busy), and they must not inherit the member's exemption.
      */
     private static function isTeamCalendarReadByMember($node, $userPrincipal) {
         if ($userPrincipal === null) {
@@ -460,11 +461,12 @@ class Utils {
             return false;
         }
 
-        return self::isSharedInstance($node) || self::isReadEnabledSharee($node, $userPrincipal);
+        return self::isOwnSharedInstance($node, $userPrincipal) || self::isReadEnabledSharee($node, $userPrincipal);
     }
 
-    private static function isSharedInstance($node) {
-        return method_exists($node, 'isSharedInstance') && $node->isSharedInstance();
+    private static function isOwnSharedInstance($node, $userPrincipal) {
+        return method_exists($node, 'isSharedInstance') && $node->isSharedInstance()
+            && method_exists($node, 'getInstancePrincipal') && $node->getInstancePrincipal() === $userPrincipal;
     }
 
     private static function isReadEnabledSharee($node, $userPrincipal) {

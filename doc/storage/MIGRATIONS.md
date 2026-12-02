@@ -92,3 +92,15 @@ subscriber may not read keeps serving nothing, and can be removed by the user. S
 no longer has an owner's instance are left untouched. Each update checks that the `source` is unchanged, so concurrent
 DAV writes keep their value. A subscriber who also subscribed to the owner's instance ends up with two subscriptions
 to it.
+
+## Version 8 — Store every email of the contacts
+
+Upgrades database version `7` to `8`. Existing documents in the `cards` collection stored without an `emails` field
+get it from their `carddata`, matching contact creation and update: every `EMAIL` value, trimmed, a leading `mailto:`
+removed in any case, empty ones and duplicates left out. The `email` lookup of the contact routes matches this field,
+so it misses a contact until the contact is migrated.
+
+Contact payloads, ETags, modification times, sync tokens and change history remain unchanged. Each update checks that
+the vCard payload is unchanged and the field still missing, so concurrent DAV updates keep their value. Contacts are
+read in `_id` order and updated in batches of at most 500. Missing or invalid vCard data is skipped with a WARNING
+containing the contact ID, and is not retried once version `8` is saved.

@@ -33,7 +33,7 @@
         "php-amqplib/php-amqplib": "^3.3",
         "php": ">=8.4",
         "sabre/dav": "4.7.1",
-        "sabre/vobject": "dev-linagora-waiting-merges-5.0.0#f7e87f749a14c531830f226eb0447461e737b6bc",
+        "sabre/vobject": "dev-linagora-waiting-merges-5.0.0#4d45ec04872a492ea3b51d849c8c18d4c780c7fe",
         "sabre/xml": "dev-linagora-waiting-merges-2.2#e18889b1bc2bbccecf87821b5b83799d54bb45ae",
         "mongodb/mongodb": "^2.5@stable",
         "monolog/monolog": "^3.12",

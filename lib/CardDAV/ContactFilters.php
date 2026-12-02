@@ -30,8 +30,8 @@ final class ContactFilters
             ];
         }
         if (isset($filters['email'])) {
-            // Exact match on the preferred email, case insensitive through the collation of the email sort index
-            $query['email_sort'] = $filters['email'];
+            // Exact match on any email of the contact, case insensitive through the collation of the emails index
+            $query[ContactEmails::FIELD] = ContactEmails::normalize((string)$filters['email']);
         }
 
         return $query;

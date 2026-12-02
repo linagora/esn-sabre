@@ -133,8 +133,8 @@ class AddressBookHome extends \Sabre\CardDAV\AddressBookHome {
     }
 
     /**
-     * The contacts of the address books of getContactsPage whose preferred email is the given one, ignoring case,
-     * read in one query.
+     * The contacts of the address books of getContactsPage holding the given email in any of their EMAIL properties,
+     * ignoring case and a leading `mailto:`, read in one query.
      *
      * @return array [ [ 'path', 'etag', 'carddata' ], ... ]
      */

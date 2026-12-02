@@ -457,7 +457,8 @@ class GetAllContactsRouteTest extends \ESN\CardDAV\PluginTestBase {
         $this->subscribe($this->user3Book1Id, $this->userTestId3, 'user3book1');
         $this->addCard($this->user1Book1Id, 'own', 'Alice@Example.org');
         $this->addCard($this->user1Book1Id, 'other', 'bob@example.org');
-        $this->addCard($this->user2Book1Id, 'delegated', 'alice@example.org');
+        // Not its preferred email: any email of a card counts
+        $this->addCard($this->user2Book1Id, 'delegated', 'other@example.org', "EMAIL:alice@example.org\r\n");
         $this->addCard($this->user3Book1Id, 'subscribed', 'ALICE@example.org');
 
         $items = $this->findByEmail('alice%40EXAMPLE.org');
@@ -510,7 +511,7 @@ class GetAllContactsRouteTest extends \ESN\CardDAV\PluginTestBase {
         ];
     }
 
-    function testEmailMatchesTheWholePreferredEmailLiterally() {
+    function testEmailMatchesWholeEmailsLiterally() {
         $email = 'a+b.c(d)@example.org';
         $this->addCard($this->user1Book1Id, 'exact', $email);
         $this->addCard($this->user1Book1Id, 'longer', 'x' . $email);
@@ -520,7 +521,7 @@ class GetAllContactsRouteTest extends \ESN\CardDAV\PluginTestBase {
         $this->addCard($this->user1Book1Id, 'in-name', 'other@example.org', 'NOTE:' . $email . "\r\n");
         $this->addCard($this->user1Book1Id, 'not-preferred', 'preferred@example.org', 'EMAIL:' . $email . "\r\n", '3.0', 'TYPE=PREF');
 
-        $this->assertSame(['exact'], $this->cardNames($this->findByEmail(urlencode(' ' . $email . ' '))));
+        $this->assertEqualsCanonicalizing(['exact', 'not-preferred'], $this->cardNames($this->findByEmail(urlencode(' ' . $email . ' '))));
     }
 
     function testEmailReturnsEveryCardSharingItAndNothingWhenNoneMatches() {

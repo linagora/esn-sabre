@@ -738,8 +738,9 @@ class Plugin extends \ESN\JSON\BasePlugin {
     }
 
     /**
-     * Lists all the contacts of an address book whose preferred email is the given one, ignoring case. A lookup
-     * rather than a listing: it is neither paginated, sorted nor filtered otherwise.
+     * Lists all the contacts of an address book holding the given email in any of their EMAIL properties, ignoring
+     * case and a leading `mailto:`. A lookup rather than a listing: it is neither paginated, sorted nor filtered
+     * otherwise.
      */
     private function getContactsByEmail($request, $nodePath, $node, array $queryParams) {
         foreach (['offset', 'limit', ContactSort::PARAMETER, SortOrder::PARAMETER, 'search', 'after', 'modifiedBefore'] as $name) {
@@ -828,8 +829,9 @@ class Plugin extends \ESN\JSON\BasePlugin {
     }
 
     /**
-     * Lists the contacts of the address books of getAggregatedContacts whose preferred email is the given one, ignoring
-     * case. A lookup rather than a listing: it is neither paginated nor sorted.
+     * Lists the contacts of the address books of getAggregatedContacts holding the given email in any of their EMAIL
+     * properties, ignoring case and a leading `mailto:`. A lookup rather than a listing: it is neither paginated nor
+     * sorted.
      */
     private function getAggregatedContactsByEmail($nodePath, AddressBookHome $node, array $queryParams) {
         foreach (['limit', 'after', ContactSort::PARAMETER, SortOrder::PARAMETER] as $name) {

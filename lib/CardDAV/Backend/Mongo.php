@@ -6,6 +6,7 @@ use Sabre\Event\EventEmitter;
 use ESN\DAV\ChangeLog\ChangeLog;
 use ESN\DAV\Sharing\Plugin as SPlugin;
 use ESN\DAV\SortOrder;
+use ESN\CardDAV\ContactEmails;
 use ESN\CardDAV\ContactFilters;
 use ESN\CardDAV\ContactSort;
 use ESN\Utils\Utils;
@@ -335,8 +336,8 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
             'skip' => (int) $offset
         ];
         if ($limit > 0) $options['limit'] = (int) $limit;
-        // Matching an email needs the collation of the email sort index, which then returns the cards by _id
-        if (isset($filters['email'])) $sort = ContactSort::EMAIL;
+        // Matching an email ignores case through the collation of the emails index
+        if (isset($filters['email'])) $options['collation'] = self::CONTACT_SORT_COLLATION;
         if ($sort === ContactSort::EMAIL) {
             $sort = ContactSort::FIELDS[ContactSort::EMAIL];
             $options['collation'] = self::CONTACT_SORT_COLLATION;
@@ -471,8 +472,8 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
     }
 
     /**
-     * Cards of several address books whose preferred email is the given one, ignoring case, read in one query
-     * whatever their number.
+     * Cards of several address books holding the given email in any of their EMAIL properties, ignoring case and a
+     * leading `mailto:`, read in one query whatever their number.
      */
     function getCardsOfAddressBooksByEmail(array $addressBookIds, string $email) {
         if (!$addressBookIds) {
@@ -481,11 +482,11 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
 
         $query = [
             'addressbookid' => [ '$in' => array_map(fn($id) => new \MongoDB\BSON\ObjectId($id), array_values($addressBookIds)) ],
-            'email_sort' => $email
+            ContactEmails::FIELD => ContactEmails::normalize($email)
         ];
         $options = [
             'projection' => [ 'addressbookid' => 1, 'uri' => 1, 'carddata' => 1, 'etag' => 1 ],
-            // Served by the email sort index, whose collation makes the match ignore case
+            // Served by the emails index, whose collation makes the match ignore case
             'collation' => self::CONTACT_SORT_COLLATION
         ];
 
@@ -567,7 +568,8 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
             'etag' => $extraData['etag'],
             'fn' => $extraData['fn'],
             'fn_sort' => $extraData['fn_sort'],
-            'email_sort' => $extraData['email_sort']
+            'email_sort' => $extraData['email_sort'],
+            ContactEmails::FIELD => $extraData[ContactEmails::FIELD]
         ];
 
         $collection->insertOne($obj);
@@ -588,7 +590,8 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
             'etag' => $extraData['etag'],
             'fn' => $extraData['fn'],
             'fn_sort' => $extraData['fn_sort'],
-            'email_sort' => $extraData['email_sort']
+            'email_sort' => $extraData['email_sort'],
+            ContactEmails::FIELD => $extraData[ContactEmails::FIELD]
         ];
         $query = [ 'addressbookid' => new \MongoDB\BSON\ObjectId($addressBookId), 'uri' => $cardUri ];
 
@@ -1423,6 +1426,7 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
             'fn'   => $storedFn,
             'fn_sort' => $this->getSortableFn($fn),
             'email_sort' => $email,
+            ContactEmails::FIELD => ContactEmails::of($vcard),
             'size' => strlen($cardData),
             'etag' => '"' . md5($cardData) . '"'
         ];
@@ -1469,6 +1473,11 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
         $cardsCollection->createIndex(
             array('addressbookid' => 1, 'email_sort' => 1, '_id' => 1),
             array('name' => 'addressbookid_1_email_sort_1__id_1_en_strength1', 'collation' => self::CONTACT_SORT_COLLATION)
+        );
+        // Finds the contacts holding an email, in any of their EMAIL properties, ignoring case
+        $cardsCollection->createIndex(
+            array('addressbookid' => 1, ContactEmails::FIELD => 1),
+            array('name' => 'addressbookid_1_emails_1_en_strength1', 'collation' => self::CONTACT_SORT_COLLATION)
         );
 
         // Sharees of an address book (getInvites, updateInvites), and address books shared with a user

@@ -359,7 +359,8 @@ sort first for `asc`, last for `desc`. Existing cards require `email_sort` to be
 
 **Find by email:** `email=alice@example.org` returns, in one response and one database query, every contact of the
 same address books holding the given email in any of its `EMAIL` properties, not only the preferred one. The match
-ignores case and is exact (no partial match, no pattern). A leading `mailto:`, in any case, and leading and trailing
+ignores case and accents (the collation of the emails index: `josé@x.org` matches `jose@x.org`) and is otherwise exact
+(no partial match, no pattern). A leading `mailto:`, in any case, and leading and trailing
 blanks are ignored, both in the parameter and in the contacts: `email=mailto:alice@example.org` finds a contact
 stored as `EMAIL:alice@example.org`, and the other way round. Other properties of a contact are not searched. The
 response has no `next` and is not sorted; each contact keeps the path the user reads it through. `delegate`, `share`,

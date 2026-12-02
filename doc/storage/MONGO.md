@@ -142,7 +142,7 @@ collation and recreating this index under another name, stored values staying as
 Empty emails sort before non-empty emails in ascending order, and after them in descending order.
 
 `{ addressbookid, emails }` named `addressbookid_1_emails_1_en_strength1`, with the same collation, finds the contacts
-holding an email in one or several address books (`email=`), ignoring case.
+holding an email in one or several address books (`email=`), ignoring case and accents.
 
 ---
 

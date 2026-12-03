@@ -883,6 +883,42 @@ END:VCALENDAR
     /**
      * Posts a bulk free/busy request and returns the decoded response body.
      */
+    function testFreeBusyShouldSkipAnEventThatCannotBeParsed() {
+        $this->storeObjectNestedTooDeep($this->cal['id'], 'deep.ics',
+            'BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:deep
+DTSTAMP:20261101T000000Z
+DTSTART:20270101T120000Z
+DTEND:20270101T130000Z
+END:VEVENT
+END:VCALENDAR
+');
+        $this->caldavBackend->createCalendarObject($this->cal['id'], 'meeting.ics',
+            'BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:single-meeting
+DTSTAMP:20261101T000000Z
+DTSTART:20270101T100000Z
+DTEND:20270101T110000Z
+END:VEVENT
+END:VCALENDAR
+');
+
+        $jsonResponse = $this->requestFreeBusy([
+            'start' => '20261231T000000Z',
+            'end' => '20270102T000000Z',
+            'users' => [self::USER1_ID]
+        ]);
+
+        $this->assertEquals(
+            [(object) ['uid' => 'single-meeting', 'start' => '20270101T100000Z', 'end' => '20270101T110000Z']],
+            $jsonResponse->users[0]->calendars[0]->busy
+        );
+    }
+
     private function requestFreeBusy($data) {
         $request = \Sabre\HTTP\Sapi::createFromServerArray(array(
             'REQUEST_METHOD'    => 'POST',

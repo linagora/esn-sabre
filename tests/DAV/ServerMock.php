@@ -524,4 +524,17 @@ END:VCALENDAR'
         return $this->server->httpResponse;
 
     }
+
+    /**
+     * Stores $calendarData, then replaces it in the database with a copy whose
+     * first VEVENT nests 17 components: an object stored before vobject bounded
+     * the nesting, which it no longer parses.
+     */
+    protected function storeObjectNestedTooDeep($calendarId, $uri, $calendarData) {
+        $this->caldavBackend->createCalendarObject($calendarId, $uri, $calendarData);
+
+        $nested = str_repeat("BEGIN:X-A\r\n", 17) . str_repeat("END:X-A\r\n", 17);
+        $deep = preg_replace('/(?=END:VEVENT\r?\n)/', $nested, $calendarData, 1);
+        $this->sabredb->calendarobjects->updateOne(['uri' => $uri], ['$set' => ['calendardata' => $deep]]);
+    }
 }

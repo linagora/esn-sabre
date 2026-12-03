@@ -46,6 +46,25 @@ class ICSExportPluginTest extends \PHPUnit\Framework\TestCase {
         }
     }
 
+    /**
+     * An object stored before vobject bounded component nesting no longer parses:
+     * the export leaves it out and keeps the other objects.
+     */
+    function testMergeSkipsAnObjectThatCannotBeParsed() {
+        $nested = str_repeat("BEGIN:X-A\r\n", 17) . str_repeat("END:X-A\r\n", 17);
+        $deep = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//EN\r\nBEGIN:VEVENT\r\nUID:deep\r\n"
+            . "DTSTAMP:20260101T000000Z\r\nDTSTART:20260105T100000Z\r\nDURATION:PT1H\r\n" . $nested
+            . "END:VEVENT\r\nEND:VCALENDAR\r\n";
+
+        $merged = (new ICSExportPlugin())->mergeObjects([], [
+            '/calendars/a/deep.ics' => $deep,
+            '/calendars/a/valid.ics' => $this->calendarWithProperty('X-P'),
+        ]);
+
+        $this->assertCount(1, $merged->select('VEVENT'));
+        $this->assertSame('a', (string) $merged->VEVENT->UID);
+    }
+
     function testMergeKeepsComponentsOfEveryObject() {
         $tz = "BEGIN:VTIMEZONE\r\nTZID:Europe/Paris\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\n"
             . "TZOFFSETFROM:+0100\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n";

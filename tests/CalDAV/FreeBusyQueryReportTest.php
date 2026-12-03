@@ -76,6 +76,16 @@ class FreeBusyQueryReportTest extends \ESN\DAV\ServerMock {
         $this->assertEquals($this->expectedFreeBusyPeriods(), $this->freeBusyPeriods($response->getBodyAsString()));
     }
 
+    function testFreeBusySkipsAnEventThatCannotBeParsed() {
+        $this->storeObjectNestedTooDeep($this->cal['id'], 'deep.ics',
+            str_replace('UID:event2', 'UID:deep', $this->caldavCalendarObjects['event2.ics']));
+
+        $response = $this->freeBusyQuery(self::START, self::END);
+
+        $this->assertEquals(200, $response->status);
+        $this->assertEquals($this->expectedFreeBusyPeriods(), $this->freeBusyPeriods($response->getBodyAsString()));
+    }
+
     function testFreeBusyOfEmptyRangeHasNoBusyPeriod() {
         $response = $this->freeBusyQuery('20000101T000000Z', '20000102T000000Z');
 

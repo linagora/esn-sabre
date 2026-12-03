@@ -604,6 +604,73 @@ class CalendarQueryReportTest extends \ESN\DAV\ServerMock {
         $this->assertEquals(422, $response->status);
     }
 
+    /**
+     * Stores an event, weekly or not, that no longer parses, and one that does.
+     */
+    private function storeUnreadableObject($recurring) {
+        $this->storeObjectNestedTooDeep($this->cal['id'], 'deep.ics', implode("\r\n", array_merge([
+            'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//test//EN',
+            'BEGIN:VEVENT', 'UID:deep',
+            'DTSTART:20261208T100000Z', 'DTEND:20261208T110000Z',
+        ], $recurring ? ['RRULE:FREQ=WEEKLY'] : [], ['END:VEVENT', 'END:VCALENDAR', ''])));
+
+        $this->caldavBackend->createCalendarObject($this->cal['id'], 'weekly-meeting.ics', implode("\r\n", [
+            'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//test//EN',
+            'BEGIN:VEVENT', 'UID:weekly-meeting',
+            'DTSTART:20261211T100000Z', 'DTEND:20261211T110000Z',
+            'SUMMARY:Meeting',
+            'END:VEVENT', 'END:VCALENDAR', ''
+        ]));
+    }
+
+    /**
+     * A calendar-query on the week of 2026-12-07, or with no filter, expanded or
+     * not, its calendar-data in text or in jCal.
+     */
+    private function unreadableObjectQuery($filtered, $expanded, $json) {
+        $week = 'start="20261207T000000Z" end="20261214T000000Z"';
+        $calendarData = '<c:calendar-data' . ($json ? ' content-type="application/calendar+json"' : '') . '>'
+            . ($expanded ? "<c:expand $week/>" : '') . '</c:calendar-data>';
+        $filter = $filtered
+            ? "<c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\"><c:time-range $week/></c:comp-filter></c:comp-filter>"
+            : '<c:comp-filter name="VCALENDAR"/>';
+
+        return '<?xml version="1.0"?><c:calendar-query xmlns:d="DAV:" xmlns:c="' . self::CALDAV_NS . '">'
+            . '<d:prop><d:getetag/>' . $calendarData . '</d:prop>'
+            . '<c:filter>' . $filter . '</c:filter></c:calendar-query>';
+    }
+
+    static function unreadableObjectReports() {
+        return [
+            'time range' => [true, false, false, true],
+            'time range as jCal' => [true, false, true, true],
+            'expanded time range' => [true, true, false, true],
+            'expanded time range as jCal' => [true, true, true, true],
+            'filterless as jCal' => [false, false, true, true],
+            // A single event is not parsed by the query, only when rendered.
+            'single event, time range as jCal' => [true, false, true, false],
+            'single event, expanded time range' => [true, true, false, false],
+        ];
+    }
+
+    /**
+     * A stored object that no longer parses is left out, not the whole REPORT.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('unreadableObjectReports')]
+    function testReportSkipsAnObjectThatCannotBeParsed($filtered, $expanded, $json, $recurring) {
+        $this->storeUnreadableObject($recurring);
+
+        $response = $this->reportRequest(
+            '/calendars/54b64eadf6d7d8e41d263e0f/calendar1',
+            $this->unreadableObjectQuery($filtered, $expanded, $json)
+        );
+
+        $this->assertEquals(207, $response->status);
+        $items = $this->parseMultiStatus($response->getBodyAsString());
+        $this->assertArrayHasKey('/calendars/54b64eadf6d7d8e41d263e0f/calendar1/weekly-meeting.ics', $items);
+        $this->assertArrayNotHasKey('/calendars/54b64eadf6d7d8e41d263e0f/calendar1/deep.ics', $items);
+    }
+
     private function expandedWeekQuery() {
         return '<?xml version="1.0"?><c:calendar-query xmlns:d="DAV:" xmlns:c="' . self::CALDAV_NS . '">'
             . '<d:prop><c:calendar-data><c:expand start="20261207T000000Z" end="20261214T000000Z"/></c:calendar-data></d:prop>'

@@ -2,6 +2,7 @@
 
 namespace ESN\CardDAV\Plugin;
 
+use ESN\CardDAV\ContactCursor;
 use ESN\CardDAV\ContactEmails;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Sabre\VObject\Component\VCard;
@@ -109,7 +110,7 @@ class ContactsByEmailRouteTest extends \ESN\CardDAV\PluginTestBase {
             'with sort' => ['email=paul%40work.test&sort=fn'],
             'with order' => ['email=paul%40work.test&order=asc'],
             'with search' => ['email=paul%40work.test&search=paul'],
-            'with after' => ['email=paul%40work.test&after=abc'],
+            'with after' => ['email=paul%40work.test&after=' . ContactCursor::encode(['fn_sort' => 'Paul', 'id' => '6abcced236be748e3d36302b'])],
             'with modifiedBefore' => ['email=paul%40work.test&modifiedBefore=1']
         ];
     }

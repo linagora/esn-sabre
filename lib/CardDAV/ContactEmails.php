@@ -26,6 +26,21 @@ final class ContactEmails
     }
 
     /**
+     * The MongoDB condition matching the cards holding the email, to run with CONTACT_SORT_COLLATION. A card stored
+     * without the field (before migration 9, or by a replica still running the older code) is matched on its
+     * preferred email, as before the field existed.
+     */
+    public static function condition(string $email): array
+    {
+        $email = self::normalize($email);
+
+        return [ '$or' => [
+            [ self::FIELD => $email ],
+            [ self::FIELD => [ '$exists' => false ], 'email_sort' => $email ]
+        ] ];
+    }
+
+    /**
      * An email as stored and looked up: trimmed, without a leading `mailto:` in any case.
      */
     public static function normalize(string $email): string

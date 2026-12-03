@@ -31,7 +31,7 @@ final class ContactFilters
         }
         if (isset($filters['email'])) {
             // Exact match on any email of the contact, case insensitive through the collation of the emails index
-            $query[ContactEmails::FIELD] = ContactEmails::normalize((string)$filters['email']);
+            $query += ContactEmails::condition((string)$filters['email']);
         }
 
         return $query;

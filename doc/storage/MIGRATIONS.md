@@ -108,8 +108,12 @@ by ID and left untouched.
 
 Upgrades database version `8` to `9`. Existing documents in the `cards` collection stored without an `emails` field
 get it from their `carddata`, matching contact creation and update: every `EMAIL` value, trimmed, a leading `mailto:`
-removed in any case, empty ones and duplicates left out. The `email` lookup of the contact routes matches this field,
-so it misses a contact until the contact is migrated.
+removed in any case, empty ones and duplicates left out. The `email` lookup of the contact routes matches this field;
+a contact stored without it is found by its preferred email only, as before, until it is migrated.
+
+Replicas still running the older code store contacts without the field, and update a contact's emails without
+updating it. During the rollout, set `SABRE_MIGRATE_ON_STARTUP=false` until every replica runs the new code, then run
+`php scripts/migrate-database.php`, as for [version 5](#version-5--recompute-the-classification-of-private-overrides-again).
 
 Contact payloads, ETags, modification times, sync tokens and change history remain unchanged. Each update checks that
 the vCard payload is unchanged and the field still missing, so concurrent DAV updates keep their value. Contacts are

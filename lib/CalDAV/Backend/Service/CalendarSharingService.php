@@ -320,10 +320,24 @@ class CalendarSharingService {
 
         if (!in_array($privilege, ['{DAV:}read', '{DAV:}write'])) {
             $this->eventEmitter->emit('esn:updatePublicRight', [$calendarPath, false]);
-            $deleteSubscribersCallback($calendarInfo['principaluri'], $calendarInfo['uri']);
+            $ownerInstance = $this->ownerInstanceOf($calendarId, $calendarInfo);
+            $deleteSubscribersCallback($ownerInstance['principaluri'], $ownerInstance['uri']);
         } else {
             $this->eventEmitter->emit('esn:updatePublicRight', [$calendarPath]);
         }
+    }
+
+    /**
+     * The subscriptions point to the owner's instance of a calendar: a delegate unpublishes it through their own.
+     *
+     * @param string $calendarId
+     * @param array $calendarInfo the instance the request came through, used when the owner's one is not found
+     * @return array principaluri and uri of the owner's instance
+     */
+    private function ownerInstanceOf($calendarId, array $calendarInfo) {
+        $instance = $this->calendarInstanceDAO->findSourceInstanceByCalendarId($calendarId, ['principaluri' => 1, 'uri' => 1]);
+
+        return empty($instance['principaluri']) || empty($instance['uri']) ? $calendarInfo : $instance;
     }
 
     /**

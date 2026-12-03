@@ -7,6 +7,7 @@ use Sabre\HTTP\RequestInterface;
 use Sabre\HTTP\ResponseInterface;
 use Sabre\VObject;
 use Sabre\Uri;
+use \ESN\CalDAV\Subscriptions\SubscriberAccess;
 use \ESN\DAV\VObjectCachePlugin;
 use \ESN\Utils\Utils as Utils;
 #[\AllowDynamicProperties]
@@ -346,34 +347,56 @@ class EventRealTimePlugin extends \ESN\Publisher\RealTimePlugin {
         return $oldUid && $newUid && $oldUid !== $newUid;
     }
 
+    /**
+     * Each subscriber gets what the read path of its subscription serves (Subscription::getSourceCalendarInfo()):
+     * nothing once the source calendar is no longer readable to them, its free/busy skeleton when they only
+     * read its free/busy, and its events otherwise, the private ones hidden from all but the owner.
+     */
     private function notifySubscribers($calendar, $dataMessage, $options) {
         $subscribers = $calendar->getSubscribers();
-        if (!$subscribers) {
+        if (!$subscribers || $this->isSharedInstance($calendar)) {
             return;
-        }
-        // Subscribers read the calendar through its public right: with free/busy only, the events are reduced alike
-        $freeBusy = method_exists($calendar, 'getPublicRight')
-            && $calendar->getPublicRight() === '{' . \Sabre\CalDAV\Plugin::NS_CALDAV . '}read-free-busy';
-        if ($freeBusy) {
-            $dataMessage = $this->reduceToFreeBusy($dataMessage);
         }
         // The owner of the calendar, as the read path names it (Subscription::getSourceOwner()): on a shared
         // instance, the sharer and not the sharee, who never reads the sharer's private events in full
         $sourceOwner = method_exists($calendar, 'getOwner') ? $calendar->getOwner() : null;
-        $fullMessage = $dataMessage;
-        // Reduced once, on the first subscriber from whom private events are hidden, for all of them
+        $access = $this->subscriberAccessTo($calendar, $sourceOwner);
+        // Reduced once, on the first subscriber who needs it, for all of them
+        $freeBusyMessage = null;
         $hiddenMessage = null;
 
         foreach($subscribers as $subscriber) {
-            // The free/busy skeleton already carries no detail: hiding it again would drop TRANSP and STATUS
-            $dataMessage = $freeBusy || !Utils::subscriptionHidesPrivateEventsFrom($sourceOwner, $subscriber['principaluri'])
-                ? $fullMessage
-                : ($hiddenMessage ??= $this->hidePrivateEventsFromSubscriber($fullMessage, $sourceOwner, $subscriber['principaluri']));
-            $dataMessage['eventPath'] = Utils::objectPathFromUri($subscriber['principaluri'],  $subscriber['uri'], $options['objectUri']);
-            $dataMessage['eventSourcePath'] = '/' . $options['eventSourcePath'];
+            $subscriberMessage = match ($access->of($subscriber['principaluri'])) {
+                SubscriberAccess::NONE => null,
+                SubscriberAccess::FREE_BUSY => $freeBusyMessage ??= $this->reduceToFreeBusy($dataMessage),
+                SubscriberAccess::FULL => Utils::subscriptionHidesPrivateEventsFrom($sourceOwner, $subscriber['principaluri'])
+                    ? ($hiddenMessage ??= $this->hidePrivateEventsFromSubscriber($dataMessage, $sourceOwner, $subscriber['principaluri']))
+                    : $dataMessage,
+            };
+            if ($subscriberMessage === null) {
+                continue;
+            }
+            $subscriberMessage['eventPath'] = Utils::objectPathFromUri($subscriber['principaluri'],  $subscriber['uri'], $options['objectUri']);
+            $subscriberMessage['eventSourcePath'] = '/' . $options['eventSourcePath'];
 
-            $this->createMessage($this->EVENT_TOPICS['EVENT_'.$options['action']], $dataMessage);
+            $this->createMessage($this->EVENT_TOPICS['EVENT_'.$options['action']], $subscriberMessage);
         }
+    }
+
+    /**
+     * The read path serves no subscription to a shared instance: its sharee does not own its events.
+     */
+    private function isSharedInstance($calendar): bool {
+        return method_exists($calendar, 'isSharedInstance') && $calendar->isSharedInstance();
+    }
+
+    private function subscriberAccessTo($calendar, $sourceOwner): SubscriberAccess {
+        return new SubscriberAccess(
+            method_exists($calendar, 'getPublicRight') ? $calendar->getPublicRight() : null,
+            $sourceOwner,
+            $calendar->getInvites(),
+            SubscriberAccess::principalBackendOf($this->caldavBackend)
+        );
     }
 
     /**

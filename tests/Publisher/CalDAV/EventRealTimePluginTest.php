@@ -816,6 +816,7 @@ class EventRealTimePluginTest extends \PHPUnit\Framework\TestCase {
             function __construct(private string $publicRight) {}
             function getSubscribers() { return [['principaluri' => 'principals/users/sub', 'uri' => 'sub-cal']]; }
             function getPublicRight() { return $this->publicRight; }
+            function getInvites() { return []; }
         };
         $event = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:e\r\nDTSTART:20160209T113000Z\r\nSUMMARY:Secret\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         $dataMessage = ['event' => \Sabre\VObject\Reader::read($event), 'rawEvent' => $event];
@@ -843,6 +844,7 @@ class EventRealTimePluginTest extends \PHPUnit\Framework\TestCase {
                 ['principaluri' => 'principals/users/sub2', 'uri' => 'sub-cal'],
             ]; }
             function getPublicRight() { return '{DAV:}read'; }
+            function getInvites() { return []; }
             function getOwner() { return 'principals/users/owner'; }
         };
         $dataMessage = $this->privateEventMessage($class);
@@ -869,6 +871,7 @@ class EventRealTimePluginTest extends \PHPUnit\Framework\TestCase {
         $calendar = new class() {
             function getSubscribers() { return [['principaluri' => 'principals/users/owner', 'uri' => 'sub-cal']]; }
             function getPublicRight() { return '{DAV:}read'; }
+            function getInvites() { return []; }
             function getOwner() { return 'principals/users/owner'; }
         };
 
@@ -887,6 +890,7 @@ class EventRealTimePluginTest extends \PHPUnit\Framework\TestCase {
         $calendar = new class() {
             function getSubscribers() { return [['principaluri' => 'principals/users/sharee', 'uri' => 'sub-cal']]; }
             function getPublicRight() { return '{DAV:}read'; }
+            function getInvites() { return []; }
             function getInstancePrincipal() { return 'principals/users/sharee'; }
             function getOwner() { return 'principals/users/owner'; }
         };
@@ -898,6 +902,100 @@ class EventRealTimePluginTest extends \PHPUnit\Framework\TestCase {
         $this->assertStringNotContainsString('Secret', $data['event']->serialize());
         $this->assertStringNotContainsString('Secret', $data['rawEvent']);
         $this->assertStringNotContainsString('Secret', $data['old_event']->serialize());
+    }
+
+    public static function revokedAccesses(): array {
+        return [
+            'unpublished, never shared' => [[]],
+            'share removed, another sharee left' => [[self::sharee('principals/users/other', \ESN\DAV\Sharing\Plugin::ACCESS_READ)]],
+            'share declined' => [[self::sharee('principals/users/sub', \ESN\DAV\Sharing\Plugin::ACCESS_READ, \Sabre\DAV\Sharing\Plugin::INVITE_DECLINED)]],
+            'free/busy share declined' => [[self::sharee('principals/users/sub', \ESN\DAV\Sharing\Plugin::ACCESS_FREEBUSY, \Sabre\DAV\Sharing\Plugin::INVITE_DECLINED)]],
+        ];
+    }
+
+    #[DataProvider('revokedAccesses')]
+    function testSubscribersWhoMayNoLongerReadTheSourceCalendarAreNotNotified(array $sharees) {
+        $plugin = $this->pluginWithCalendarsForUser([]);
+
+        (new \ReflectionMethod(EventRealTimePlugin::class, 'notifySubscribers'))
+            ->invoke($plugin, $this->unpublishedCalendar($sharees), $this->privateEventMessage('PUBLIC'), $this->subscriberOptions());
+
+        $this->assertSame([], $plugin->getMessages());
+    }
+
+    public static function remainingReadAccesses(): array {
+        return [
+            'read share' => [\ESN\DAV\Sharing\Plugin::ACCESS_READ],
+            'read-write share' => [\ESN\DAV\Sharing\Plugin::ACCESS_READWRITE],
+            'administration share' => [\ESN\DAV\Sharing\Plugin::ACCESS_ADMINISTRATION],
+        ];
+    }
+
+    #[DataProvider('remainingReadAccesses')]
+    function testShareeSubscribersOfAnUnpublishedCalendarStillGetItsEvents(int $access) {
+        $plugin = $this->pluginWithCalendarsForUser([]);
+        $calendar = $this->unpublishedCalendar([self::sharee('principals/users/sub', $access)]);
+
+        (new \ReflectionMethod(EventRealTimePlugin::class, 'notifySubscribers'))
+            ->invoke($plugin, $calendar, $this->privateEventMessage('PUBLIC'), $this->subscriberOptions());
+
+        $this->assertSame(['/calendars/sub/sub-cal/e.ics'], $this->eventPaths($plugin));
+        $this->assertStringContainsString('SUMMARY:Secret new', $plugin->getMessages()[0]['data']['rawEvent']);
+    }
+
+    function testFreeBusyShareeSubscriberOfAnUnpublishedCalendarOnlyLearnsWhenEventsTakePlace() {
+        $plugin = $this->pluginWithCalendarsForUser([]);
+        $calendar = $this->unpublishedCalendar([self::sharee('principals/users/sub', \ESN\DAV\Sharing\Plugin::ACCESS_FREEBUSY)]);
+
+        (new \ReflectionMethod(EventRealTimePlugin::class, 'notifySubscribers'))
+            ->invoke($plugin, $calendar, $this->privateEventMessage('PUBLIC'), $this->subscriberOptions());
+
+        $data = $plugin->getMessages()[0]['data'];
+        foreach ([$data['event']->serialize(), $data['rawEvent'], $data['old_event']->serialize()] as $ics) {
+            $this->assertStringNotContainsString('Secret', $ics);
+            $this->assertStringContainsString('DTSTART:20160209T113000Z', $ics);
+        }
+    }
+
+    function testOwnerSubscribedToTheirOwnUnpublishedCalendarStillGetsItsEvents() {
+        $plugin = $this->pluginWithCalendarsForUser([]);
+        $calendar = $this->unpublishedCalendar([], 'principals/users/sub');
+
+        (new \ReflectionMethod(EventRealTimePlugin::class, 'notifySubscribers'))
+            ->invoke($plugin, $calendar, $this->privateEventMessage('PRIVATE'), $this->subscriberOptions());
+
+        $this->assertStringContainsString('SUMMARY:Secret new', $plugin->getMessages()[0]['data']['rawEvent']);
+    }
+
+    function testSubscribersOfASharedInstanceAreNotNotified() {
+        $plugin = $this->pluginWithCalendarsForUser([]);
+        // The read path serves no subscription to a shared instance, whatever the public right
+        $calendar = new class() {
+            function getSubscribers() { return [['principaluri' => 'principals/users/sub', 'uri' => 'sub-cal']]; }
+            function getPublicRight() { return '{DAV:}read'; }
+            function getInvites() { return []; }
+            function isSharedInstance() { return true; }
+            function getOwner() { return 'principals/users/owner'; }
+        };
+
+        (new \ReflectionMethod(EventRealTimePlugin::class, 'notifySubscribers'))
+            ->invoke($plugin, $calendar, $this->privateEventMessage('PUBLIC'), $this->subscriberOptions());
+
+        $this->assertSame([], $plugin->getMessages());
+    }
+
+    private function unpublishedCalendar(array $sharees, string $owner = 'principals/users/owner') {
+        return new class($sharees, $owner) {
+            function __construct(private array $sharees, private string $owner) {}
+            function getSubscribers() { return [['principaluri' => 'principals/users/sub', 'uri' => 'sub-cal']]; }
+            function getPublicRight() { return null; }
+            function getInvites() { return $this->sharees; }
+            function getOwner() { return $this->owner; }
+        };
+    }
+
+    private static function sharee(string $principal, int $access, int $inviteStatus = \Sabre\DAV\Sharing\Plugin::INVITE_ACCEPTED) {
+        return new \Sabre\DAV\Xml\Element\Sharee(['principal' => $principal, 'access' => $access, 'inviteStatus' => $inviteStatus]);
     }
 
     private function privateEventMessage(string $class): array {

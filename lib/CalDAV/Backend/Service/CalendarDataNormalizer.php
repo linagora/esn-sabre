@@ -22,6 +22,17 @@ use \Sabre\VObject\Property\ICalendar\DateTime as DateTimeProperty;
 class CalendarDataNormalizer {
     const MAX_DATE = '2038-01-01';
 
+    private const ONE_DAY = 86400;
+
+    /** Indexed as DateTime::format('w') numbers them */
+    private const WEEK_DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+    /** The RRULE parts a COUNT series may hold to be bounded without a walk, by FREQ */
+    private const COUNT_BOUND_PARTS = [
+        'DAILY' => ['FREQ', 'COUNT', 'INTERVAL', 'UNTIL', 'WKST'],
+        'WEEKLY' => ['FREQ', 'COUNT', 'INTERVAL', 'UNTIL', 'WKST', 'BYDAY'],
+    ];
+
     /** @var VObjectCache */
     private $vObjectCache;
 
@@ -333,8 +344,7 @@ class CalendarDataNormalizer {
      *   (RFC 5545 3.3.10), and each one lasts as long as the master (EXDATE
      *   only removes instances). A day is added when UNTIL is a DATE or the
      *   times are floating or all-day, whose reading depends on a time zone.
-     * - COUNT above the walk budget (see walkBudget()): the walk would give
-     *   up and fall back to MAX_DATE anyway.
+     * - COUNT: see countBound().
      *
      * @param VObject\Component $component
      * @param VObject\Recur\EventIterator $it rewound on the first instance
@@ -351,7 +361,7 @@ class CalendarDataNormalizer {
         $parts = array_change_key_case($component->RRULE->getParts(), CASE_UPPER);
 
         if (isset($parts['COUNT'])) {
-            return (int) $parts['COUNT'] > $this->walkBudget() ? $maxDate->getTimeStamp() : null;
+            return $this->countBound($component, $it, $parts, $maxDate);
         }
 
         if (!isset($parts['UNTIL']) || !is_string($parts['UNTIL'])) {
@@ -359,16 +369,177 @@ class CalendarDataNormalizer {
         }
 
         $firstStart = $it->getDtStart();
-        $duration = max(0, $it->getDtEnd()->getTimeStamp() - $firstStart->getTimeStamp());
         // Read as the iterator reads it.
         $until = VObject\DateTimeParser::parse($parts['UNTIL'], $firstStart->getTimezone());
 
-        $end = max($until->getTimeStamp(), $firstStart->getTimeStamp()) + $duration;
-        if (strlen($parts['UNTIL']) === 8 || !$component->DTSTART->hasTime() || $component->DTSTART->isFloating()) {
-            $end += 86400;
+        $end = max($until->getTimeStamp(), $firstStart->getTimeStamp()) + $this->instanceDuration($it);
+        if (strlen($parts['UNTIL']) === 8 || $this->readInAZone($component)) {
+            $end += self::ONE_DAY;
         }
 
         return min($end, $maxDate->getTimeStamp());
+    }
+
+    /**
+     * The end of the window of a series bounded by COUNT, or null when its
+     * instances must be walked.
+     *
+     * - COUNT above the walk budget: MAX_DATE, as the walk would give up.
+     * - A rule generating its instances in every period (see
+     *   countSpanInDays()): its last instance starts that many days after the
+     *   first one. EXDATE only removes instances, so the window never ends
+     *   before the last one. A day is added unless DTSTART is an UTC time, for
+     *   DST changes and times read in a time zone.
+     *
+     * @param VObject\Component $component
+     * @param VObject\Recur\EventIterator $it rewound on the first instance
+     * @param array $parts RRULE parts, upper-case names
+     * @param \DateTime $maxDate
+     * @return int|null
+     */
+    private function countBound($component, $it, array $parts, $maxDate) {
+        if ((int) $parts['COUNT'] > $this->walkBudget()) {
+            return $maxDate->getTimeStamp();
+        }
+
+        // An excluded DTSTART makes the first instance later: the span counted
+        // from there only ends later than the series does.
+        $firstStart = $it->getDtStart();
+        $spanInDays = $this->countSpanInDays($parts, $firstStart);
+        if ($spanInDays === null) {
+            return null;
+        }
+
+        if ($spanInDays * self::ONE_DAY >= $maxDate->getTimeStamp() - $firstStart->getTimeStamp()) {
+            return $maxDate->getTimeStamp();
+        }
+
+        $lastStart = $firstStart->add(new \DateInterval('P' . $spanInDays . 'D'));
+        $slack = $this->startsInUtc($component) ? 0 : self::ONE_DAY;
+        $end = $lastStart->getTimeStamp() + $this->instanceDuration($it) + $slack;
+
+        return min($end, $maxDate->getTimeStamp());
+    }
+
+    /**
+     * How many days separate the first and the last instance of a COUNT
+     * series, or null when the rule may skip periods and its instances must be
+     * walked.
+     *
+     * Only rules generating their instances in every period are computed:
+     * FREQ=DAILY without BY part, and FREQ=WEEKLY with at most a BYDAY
+     * without ordinal.
+     *
+     * @param array $parts RRULE parts, upper-case names
+     * @param \DateTimeInterface $firstStart
+     * @return int|null
+     */
+    private function countSpanInDays(array $parts, $firstStart) {
+        $freq = is_string($parts['FREQ'] ?? null) ? strtoupper($parts['FREQ']) : '';
+        $count = $this->positiveInteger($parts['COUNT']);
+        $interval = $this->positiveInteger($parts['INTERVAL'] ?? '1');
+        $unsupportedParts = array_diff(array_keys($parts), self::COUNT_BOUND_PARTS[$freq] ?? []);
+
+        if (!isset(self::COUNT_BOUND_PARTS[$freq]) || $count === null || $interval === null || $unsupportedParts) {
+            return null;
+        }
+
+        return $freq === 'DAILY'
+            ? ($count - 1) * $interval
+            : $this->weeklySpanInDays($parts, $count, $interval, $firstStart);
+    }
+
+    /**
+     * How many days separate the first and the last instance of a weekly
+     * COUNT series, or null when its WKST or BYDAY is not supported.
+     *
+     * As Sabre expands it, DTSTART is the first instance even off BYDAY; the
+     * following ones are the BYDAY days left in its week, then those of every
+     * INTERVAL-th week, weeks starting on WKST.
+     *
+     * @param array $parts RRULE parts, upper-case names
+     * @param int $count
+     * @param int $interval
+     * @param \DateTimeInterface $firstStart
+     * @return int|null
+     */
+    private function weeklySpanInDays(array $parts, $count, $interval, $firstStart) {
+        $weekStart = $this->weekDayNumbers((array) ($parts['WKST'] ?? 'MO'));
+        $startDay = (int) $firstStart->format('w');
+        $days = isset($parts['BYDAY']) ? $this->weekDayNumbers((array) $parts['BYDAY']) : [$startDay];
+        if ($weekStart === null || count($weekStart) !== 1 || $days === null) {
+            return null;
+        }
+
+        $offsetInWeek = fn (int $day) => ($day - $weekStart[0] + 7) % 7;
+        $offsets = array_values(array_unique(array_map($offsetInWeek, $days)));
+        sort($offsets);
+        $startOffset = $offsetInWeek($startDay);
+        $laterInFirstWeek = array_values(array_filter($offsets, fn (int $offset) => $offset > $startOffset));
+
+        $following = $count - 1;
+        if ($following <= count($laterInFirstWeek)) {
+            return $following === 0 ? 0 : $laterInFirstWeek[$following - 1] - $startOffset;
+        }
+
+        $inLaterWeeks = $following - count($laterInFirstWeek);
+        $weeks = intdiv($inLaterWeeks - 1, count($offsets)) + 1;
+        $lastOffset = $offsets[($inLaterWeeks - 1) % count($offsets)];
+
+        return $weeks * $interval * 7 + $lastOffset - $startOffset;
+    }
+
+    /**
+     * The numbers (0 for Sunday) of week days without ordinal, or null when
+     * one of them is not such a day. Sabre reads WKST as written: another
+     * case is left to the walk.
+     *
+     * @param array $days
+     * @return int[]|null
+     */
+    private function weekDayNumbers(array $days) {
+        $numbers = array_map(fn ($day) => array_search($day, self::WEEK_DAYS, true), $days);
+
+        return in_array(false, $numbers, true) ? null : $numbers;
+    }
+
+    /**
+     * @param mixed $value
+     * @return int|null the value when it is a positive integer
+     */
+    private function positiveInteger($value) {
+        return is_string($value) && preg_match('/^0*[1-9]\d{0,8}$/', $value) ? (int) $value : null;
+    }
+
+    /**
+     * How long each instance of the master lasts, never negative.
+     *
+     * @param VObject\Recur\EventIterator $it rewound on the first instance
+     * @return int seconds
+     */
+    private function instanceDuration($it) {
+        return max(0, $it->getDtEnd()->getTimeStamp() - $it->getDtStart()->getTimeStamp());
+    }
+
+    /**
+     * Whether the times of the event depend on the time zone they are read in.
+     *
+     * @param VObject\Component $component
+     * @return bool
+     */
+    private function readInAZone($component) {
+        return !$component->DTSTART->hasTime() || $component->DTSTART->isFloating();
+    }
+
+    /**
+     * Whether DTSTART is an UTC time, whose days all last 24 hours.
+     *
+     * @param VObject\Component $component
+     * @return bool
+     */
+    private function startsInUtc($component) {
+        return !$this->readInAZone($component)
+            && $component->DTSTART->getDateTime()->getTimezone()->getName() === 'UTC';
     }
 
     /**

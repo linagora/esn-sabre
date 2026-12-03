@@ -210,24 +210,32 @@ class CalendarDataNormalizerTest extends TestCase {
      */
     private function assertWindowCoversEveryInstance(string $vevent): array {
         $d = $this->denormalize($vevent);
+
+        $this->assertGreaterThanOrEqual($this->walkedEnd($vevent), $d['lastOccurence']);
+
+        return $d;
+    }
+
+    /**
+     * The latest start or end of the instances of the single VEVENT of $vevent.
+     */
+    private function walkedEnd(string $vevent): int {
         $vcal = \Sabre\VObject\Reader::read("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//EN\r\n"
             . $vevent . "END:VCALENDAR\r\n");
 
-        $lastEnd = null;
+        $lastEnd = 0;
         $cap = \Sabre\VObject\Settings::$maxRecurrences;
         \Sabre\VObject\Settings::$maxRecurrences = -1;
         try {
             $it = new \Sabre\VObject\Recur\EventIterator($vcal->VEVENT);
             for (; $it->valid(); $it->next()) {
-                $lastEnd = max($lastEnd ?? 0, $it->getDtStart()->getTimestamp(), $it->getDtEnd()->getTimestamp());
+                $lastEnd = max($lastEnd, $it->getDtStart()->getTimestamp(), $it->getDtEnd()->getTimestamp());
             }
         } finally {
             \Sabre\VObject\Settings::$maxRecurrences = $cap;
         }
 
-        $this->assertGreaterThanOrEqual($lastEnd, $d['lastOccurence']);
-
-        return $d;
+        return $lastEnd;
     }
 
     public function testUntilBoundedSeriesEndsAtUntilPlusItsDuration(): void {
@@ -354,6 +362,111 @@ class CalendarDataNormalizerTest extends TestCase {
             . "RRULE:FREQ=DAILY;COUNT=10\r\nEND:VEVENT\r\n");
 
         $this->assertSame(strtotime('20260114T081500Z'), $d['lastOccurence']);
+    }
+
+    public static function countBoundedSeries(): array {
+        return [
+            'daily' => ["DTSTART:20260105T080000Z\r\nDTEND:20260105T081500Z\r\nRRULE:FREQ=DAILY;COUNT=3000\r\n"],
+            'daily with INTERVAL' => ["DTSTART:20260105T080000Z\r\nDTEND:20260105T081500Z\r\nRRULE:FREQ=DAILY;INTERVAL=3;COUNT=40\r\n"],
+            'daily across DST' => ["DTSTART;TZID=Europe/Paris:20260301T023000\r\nDTEND;TZID=Europe/Paris:20260301T033000\r\n"
+                . "RRULE:FREQ=DAILY;COUNT=60\r\n"],
+            'daily floating' => ["DTSTART:20260105T233000\r\nDTEND:20260106T003000\r\nRRULE:FREQ=DAILY;COUNT=20\r\n"],
+            'daily all-day' => ["DTSTART;VALUE=DATE:20260105\r\nRRULE:FREQ=DAILY;COUNT=20\r\n"],
+            'daily with EXDATE on its first instance' => ["DTSTART:20260105T080000Z\r\nDTEND:20260105T090000Z\r\n"
+                . "RRULE:FREQ=DAILY;COUNT=5\r\nEXDATE:20260105T080000Z\r\n"],
+            'daily with a negative duration' => ["DTSTART:20260515T090000Z\r\nDURATION:-PT1H\r\nRRULE:FREQ=DAILY;COUNT=3\r\n"],
+            'single instance' => ["DTSTART:20260105T080000Z\r\nDTEND:20260105T090000Z\r\nRRULE:FREQ=WEEKLY;COUNT=1\r\n"],
+            'weekly' => ["DTSTART:20260105T080000Z\r\nDTEND:20260105T090000Z\r\nRRULE:FREQ=WEEKLY;COUNT=12\r\n"],
+            'weekly on a BYDAY' => ["DTSTART;TZID=Europe/Paris:20260105T090000\r\nDTEND;TZID=Europe/Paris:20260105T100000\r\n"
+                . "RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=12\r\nEXDATE;TZID=Europe/Paris:20260112T090000\r\n"],
+            'weekly on several days across DST' => ["DTSTART;TZID=America/New_York:20260302T220000\r\n"
+                . "DTEND;TZID=America/New_York:20260302T230000\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=10\r\n"],
+            'weekly with INTERVAL and WKST' => ["DTSTART:20260105T080000Z\r\nDTEND:20260105T090000Z\r\n"
+                . "RRULE:FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=TU,TH,SU;COUNT=8\r\n"],
+            'weekly starting off BYDAY' => ["DTSTART:20260109T080000Z\r\nDTEND:20260109T090000Z\r\n"
+                . "RRULE:FREQ=WEEKLY;BYDAY=MO,TU;COUNT=7\r\n"],
+            'weekly starting on the last BYDAY of its week' => ["DTSTART:20260107T080000Z\r\nDTEND:20260107T090000Z\r\n"
+                . "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=6\r\n"],
+            'weekly with EXDATE on its first instance' => ["DTSTART:20260107T080000Z\r\nDTEND:20260107T090000Z\r\n"
+                . "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=7\r\nEXDATE:20260107T080000Z\r\n"],
+            'weekly all-day' =>["DTSTART;VALUE=DATE:20260105\r\nRRULE:FREQ=WEEKLY;BYDAY=SA,SU;COUNT=9\r\n"],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('countBoundedSeries')]
+    public function testCountBoundedSeriesWindowEndsWithinAWeekAfterItsLastInstance(string $dates): void {
+        $vevent = "BEGIN:VEVENT\r\nUID:c\r\nDTSTAMP:20260101T000000Z\r\n" . $dates . "END:VEVENT\r\n";
+
+        $lastOccurence = $this->denormalize($vevent)['lastOccurence'];
+        $walkedEnd = $this->walkedEnd($vevent);
+
+        $this->assertGreaterThanOrEqual($walkedEnd, $lastOccurence);
+        $this->assertLessThanOrEqual($walkedEnd + 8 * 86400, $lastOccurence);
+    }
+
+    public function testZonedWeeklyCountSeriesIsBoundedWithoutWalkingItsInstances(): void {
+        $d = $this->denormalize("BEGIN:VEVENT\r\nUID:weekly\r\nDTSTAMP:20260101T000000Z\r\n"
+            . "DTSTART;TZID=Europe/Paris:20260105T090000\r\nDTEND;TZID=Europe/Paris:20260105T100000\r\n"
+            . "RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=12\r\nEND:VEVENT\r\n");
+
+        // Last instance on 2026-03-23 10:00 Paris (09:00 UTC), plus the day of slack
+        $this->assertSame(strtotime('20260324T090000Z'), $d['lastOccurence']);
+    }
+
+    public static function weeklyRules(): array {
+        $byDays = ['', ';BYDAY=MO', ';BYDAY=SU,WE', ';BYDAY=FR,TU,SA', ';BYDAY=MO,TU,WE,TH,FR,SA,SU'];
+        $weekStarts = ['', ';WKST=SU', ';WKST=WE'];
+
+        return array_merge(...array_map(
+            fn (string $byDay) => array_combine(
+                array_map(fn (string $weekStart) => 'WEEKLY' . $byDay . $weekStart, $weekStarts),
+                array_map(fn (string $weekStart) => ['FREQ=WEEKLY' . $byDay . $weekStart], $weekStarts)
+            ),
+            $byDays
+        ));
+    }
+
+    /**
+     * An UTC series is bounded exactly, whatever its first day and its week.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('weeklyRules')]
+    public function testUtcWeeklyCountSeriesEndsAtItsLastInstance(string $rule): void {
+        foreach (range(5, 11) as $startDay) {
+            foreach (range(1, 3) as $interval) {
+                foreach (range(1, 9) as $count) {
+                    $vevent = "BEGIN:VEVENT\r\nUID:w\r\nDTSTAMP:20260101T000000Z\r\n"
+                        . sprintf("DTSTART:202601%02dT080000Z\r\nDURATION:PT1H\r\n", $startDay)
+                        . "RRULE:" . $rule . ";INTERVAL=" . $interval . ";COUNT=" . $count . "\r\nEND:VEVENT\r\n";
+
+                    $this->assertSame($this->walkedEnd($vevent), $this->denormalize($vevent)['lastOccurence'], $vevent);
+                }
+            }
+        }
+    }
+
+    public static function countSeriesThatMaySkipPeriods(): array {
+        return [
+            'monthly' => ['FREQ=MONTHLY;BYMONTHDAY=31;COUNT=5'],
+            'ordinal BYDAY' => ['FREQ=MONTHLY;BYDAY=1MO;COUNT=5'],
+            'daily with BYDAY' => ['FREQ=DAILY;BYDAY=MO;COUNT=5'],
+            'weekly with BYSETPOS' => ['FREQ=WEEKLY;BYDAY=MO,TU;BYSETPOS=1;COUNT=5'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('countSeriesThatMaySkipPeriods')]
+    public function testCountSeriesThatMaySkipPeriodsEndAtTheirLastInstance(string $rule): void {
+        $vevent = "BEGIN:VEVENT\r\nUID:c\r\nDTSTAMP:20260101T000000Z\r\n"
+            . "DTSTART:20260105T080000Z\r\nDTEND:20260105T090000Z\r\nRRULE:" . $rule . "\r\nEND:VEVENT\r\n";
+
+        $this->assertSame($this->walkedEnd($vevent), $this->denormalize($vevent)['lastOccurence']);
+    }
+
+    public function testCountBoundedSeriesBeyondMaxDateIsCappedAtMaxDate(): void {
+        $d = $this->denormalize("BEGIN:VEVENT\r\nUID:far\r\nDTSTAMP:20260101T000000Z\r\n"
+            . "DTSTART:20260105T080000Z\r\nDTEND:20260105T081500Z\r\n"
+            . "RRULE:FREQ=WEEKLY;INTERVAL=999999999;COUNT=3\r\nEND:VEVENT\r\n");
+
+        $this->assertSame(strtotime(CalendarDataNormalizer::MAX_DATE), $d['lastOccurence']);
     }
 
     public function testUnexpandableRuleFallsBackToDtStartAndAnOpenEndedWindow(): void {

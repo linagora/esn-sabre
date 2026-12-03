@@ -28,7 +28,7 @@ final class ContactEmails
     /**
      * The MongoDB condition matching the cards holding the email, to run with CONTACT_SORT_COLLATION. A card stored
      * without the field (before migration 8, or by a replica still running the older code) is matched on its
-     * preferred email, as before the field existed.
+     * preferred email, stored with or without `mailto:`.
      */
     public static function condition(string $email): array
     {
@@ -36,7 +36,7 @@ final class ContactEmails
 
         return [ '$or' => [
             [ self::FIELD => $email ],
-            [ self::FIELD => [ '$exists' => false ], 'email_sort' => $email ]
+            [ self::FIELD => [ '$exists' => false ], 'email_sort' => [ '$in' => [ $email, 'mailto:' . $email ] ] ]
         ] ];
     }
 

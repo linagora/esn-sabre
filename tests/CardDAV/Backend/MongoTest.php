@@ -549,6 +549,10 @@ class MongoTest extends AbstractDatabaseTestBase {
         $this->backend->createCard($this->bookId, 'alice1.vcf', $vcard('Alice@Example.org'));
         $this->backend->createCard($otherBookId, 'alice2.vcf', $vcard('mailto:alice@example.org'));
         $this->backend->createCard($this->bookId, 'bob.vcf', $vcard('bob@example.org'));
+        // Enough other contacts that reading the whole address book is not as cheap as the emails index
+        for ($i = 0; $i < 50; $i++) {
+            $this->backend->createCard($this->bookId, 'other' . $i . '.vcf', $vcard('other' . $i . '@example.org'));
+        }
 
         $command = null;
         \ESN\DAV\MongoFindCounter::count('cards', function () use ($otherBookId, &$cards) {

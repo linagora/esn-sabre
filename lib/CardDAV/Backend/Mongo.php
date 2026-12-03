@@ -481,9 +481,8 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
         }
 
         $query = [
-            'addressbookid' => [ '$in' => array_map(fn($id) => new \MongoDB\BSON\ObjectId($id), array_values($addressBookIds)) ],
-            ContactEmails::FIELD => ContactEmails::normalize($email)
-        ];
+            'addressbookid' => [ '$in' => array_map(fn($id) => new \MongoDB\BSON\ObjectId($id), array_values($addressBookIds)) ]
+        ] + ContactEmails::condition($email);
         $options = [
             'projection' => [ 'addressbookid' => 1, 'uri' => 1, 'carddata' => 1, 'etag' => 1 ],
             // Served by the emails index, whose collation makes the match ignore case

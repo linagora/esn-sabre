@@ -367,7 +367,7 @@ response has no `next` and is not sorted; each contact keeps the path the user r
 `domainMember` and `domainContacts` select the address books as for the listing. An empty or blank `email`, or
 `email` with `limit`, `after`, `sort` or `order`, gets a 400.
 
-Contacts written before this lookup existed are found only once
+Contacts written before this lookup existed are found by their preferred email only, as before, until
 [database migration 8](storage/MIGRATIONS.md#version-8--store-every-email-of-the-contacts) has stored their emails.
 
 ## POST /addressbooks/{addressbookHomeId}.json

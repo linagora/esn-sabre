@@ -86,10 +86,13 @@ class ContactsByEmailRouteTest extends \ESN\CardDAV\PluginTestBase {
     function testContactWithoutStoredEmailsIsFoundByItsPreferredEmail(ContactRoute $route) {
         // As stored before migration 9, or by a replica still running the older code
         $this->addCard($this->vCard("UID:paul\r\nEMAIL:paul@home.test\r\nEMAIL;TYPE=PREF:paul@work.test\r\n"));
-        $this->sabredb->cards->updateOne(['uri' => 'paul'], ['$unset' => [ContactEmails::FIELD => '']]);
+        $this->addCard($this->vCard("UID:anna\r\nEMAIL;TYPE=PREF:MAILTO:anna@work.test\r\n"));
+        $this->sabredb->cards->updateMany([], ['$unset' => [ContactEmails::FIELD => '']]);
 
         $this->assertSame(['paul'], $this->find($route, 'PAUL@work.test'));
         $this->assertSame([], $this->find($route, 'paul@home.test'));
+        $this->assertSame(['anna'], $this->find($route, 'anna@work.test'));
+        $this->assertSame(['anna'], $this->find($route, 'mailto:anna@work.test'));
     }
 
     #[DataProvider('invalidBookLookups')]

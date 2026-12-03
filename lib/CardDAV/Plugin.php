@@ -757,7 +757,7 @@ class Plugin extends \ESN\JSON\BasePlugin {
         }
 
         $email = $queryParams['email'];
-        if (!is_string($email) || trim($email) === '') {
+        if (!is_string($email) || ContactEmails::normalize($email) === '') {
             throw new BadRequest('email must be a non-empty string');
         }
 
@@ -848,7 +848,7 @@ class Plugin extends \ESN\JSON\BasePlugin {
         }
 
         $email = $queryParams['email'];
-        if (!is_string($email) || trim($email) === '') {
+        if (!is_string($email) || ContactEmails::normalize($email) === '') {
             throw new BadRequest('email must be a non-empty string');
         }
 

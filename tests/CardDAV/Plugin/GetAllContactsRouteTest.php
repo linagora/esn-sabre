@@ -561,6 +561,7 @@ class GetAllContactsRouteTest extends \ESN\CardDAV\PluginTestBase {
         return [
             'empty' => ['email='],
             'blank' => ['email=%20%20'],
+            'mailto only' => ['email=mailto%3A'],
             'array' => ['email[]=alice%40example.org'],
             'with limit' => ['email=alice%40example.org&limit=10'],
             'with after' => ['email=alice%40example.org&after=abc'],

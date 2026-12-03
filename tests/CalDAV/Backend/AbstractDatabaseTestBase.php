@@ -1343,6 +1343,31 @@ abstract class AbstractDatabaseTestBase extends \PHPUnit\Framework\TestCase {
         $this->assertEquals(['other'], array_column($remaining, 'uri'));
     }
 
+    function testUnpublishingThroughADelegatedInstanceDeletesTheSubscriptionsToTheOwnersInstance() {
+        $backend = $this->getBackend();
+        $calendarId = $backend->createCalendar('principals/users/owner', 'published', []);
+        $backend->updateInvites($calendarId, [
+            new Sharee([
+                'href'         => 'mailto:delegate@example.org',
+                'principal'    => 'principals/users/delegate',
+                'access'       => \ESN\DAV\Sharing\Plugin::ACCESS_ADMINISTRATION,
+                'inviteStatus' => \Sabre\DAV\Sharing\Plugin::INVITE_ACCEPTED,
+            ])
+        ]);
+        $delegatedInstance = $backend->getCalendarsForUser('principals/users/delegate')[0];
+        $backend->saveCalendarPublicRight($calendarId, '{DAV:}read', ['principaluri' => 'principals/users/owner', 'uri' => 'published']);
+        $backend->createSubscription('principals/users/subscriber', 'sub', [
+            '{http://calendarserver.org/ns/}source' => new \Sabre\DAV\Xml\Property\Href('calendars/owner/published', false)
+        ]);
+
+        $backend->saveCalendarPublicRight($delegatedInstance['id'], null, [
+            'principaluri' => $delegatedInstance['principaluri'],
+            'uri' => $delegatedInstance['uri'],
+        ]);
+
+        $this->assertEmpty($backend->getSubscriptionsForUser('principals/users/subscriber'));
+    }
+
     function testSetCalendarPublicRightWithWrongAttribute() {
         $backend = $this->getBackend();
         try {

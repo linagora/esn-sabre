@@ -364,8 +364,8 @@ ignores case and accents (the collation of the emails index: `josé@x.org` match
 blanks are ignored, both in the parameter and in the contacts: `email=mailto:alice@example.org` finds a contact
 stored as `EMAIL:alice@example.org`, and the other way round. Other properties of a contact are not searched. The
 response has no `next` and is not sorted; each contact keeps the path the user reads it through. `delegate`, `share`,
-`domainMember` and `domainContacts` select the address books as for the listing. An empty or blank `email`, or
-`email` with `limit`, `after`, `sort` or `order`, gets a 400.
+`domainMember` and `domainContacts` select the address books as for the listing. An empty or blank `email`, `mailto:`
+alone, or `email` with `limit`, `after`, `sort` or `order`, gets a 400.
 
 Contacts written before this lookup existed are found by their preferred email only, as before, until
 [database migration 8](storage/MIGRATIONS.md#version-8--store-every-email-of-the-contacts) has stored their emails.

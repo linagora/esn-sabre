@@ -107,6 +107,7 @@ class ContactsByEmailRouteTest extends \ESN\CardDAV\PluginTestBase {
             'empty' => ['email='],
             'blank' => ['email=%20%20'],
             'mailto only' => ['email=mailto%3A'],
+            'not UTF-8' => ['email=%FF%40work.test'],
             'array' => ['email[]=paul%40work.test'],
             'with offset' => ['email=paul%40work.test&offset=1'],
             'with limit' => ['email=paul%40work.test&limit=10'],

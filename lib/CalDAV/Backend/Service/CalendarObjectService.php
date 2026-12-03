@@ -482,7 +482,15 @@ class CalendarObjectService {
         $vObject = null;
 
         if ($requirePostFilter) {
-            $vObject = VObject\Reader::read($row['calendardata']);
+            try {
+                $vObject = VObject\Reader::read($row['calendardata']);
+            } catch (VObject\ParseException $e) {
+                // An object stored before a parser got stricter, such as one
+                // nesting components deeper than vobject now reads: it must not
+                // fail the whole query of its calendar. Log it and leave it out.
+                error_log('CalendarObjectService: skipping unreadable calendar object ' . $row['uri'] . ': ' . $e->getMessage());
+                return null;
+            }
 
             $matchedByExpansion = $expandedByCaller && \ESN\Utils\Utils::hasMasterEvent($vObject);
             if (!$matchedByExpansion && !$this->validateFilterForObjectWithVObject($vObject, $filters)) {

@@ -63,6 +63,28 @@ class TextPluginTest extends \ESN\DAV\ServerMock {
         ]);
     }
 
+    function testGetCalendarTextSkipsAnObjectThatCannotBeParsed() {
+        // Alone in the calendar before it, it comes first: the object whose
+        // VCALENDAR properties would be kept.
+        $this->sabredb->calendarobjects->deleteMany([]);
+        $this->storeObjectNestedTooDeep($this->cal['id'], '0-deep.ics', $this->eventWithZone('deep', '+0100', '12'));
+        $this->caldavBackend->createCalendarObject($this->cal['id'], 'zone1.ics', $this->eventWithZone('zone1', '+0100', '12'));
+
+        $request = \Sabre\HTTP\Sapi::createFromServerArray(array(
+            'REQUEST_METHOD'    => 'GET',
+            'HTTP_ACCEPT'       => 'text/calendar',
+            'REQUEST_URI'       => '/calendars/54b64eadf6d7d8e41d263e0f/calendar1',
+        ));
+
+        $response = $this->request($request);
+        $this->assertEquals(200, $response->status);
+
+        $vcal = \Sabre\VObject\Reader::read($response->getBodyAsString());
+        $uids = array_map(fn($vevent) => (string) $vevent->UID, iterator_to_array($vcal->select('VEVENT'), false));
+        $this->assertContains('zone1', $uids);
+        $this->assertNotContains('deep', $uids);
+    }
+
     function testGetCalendarTextKeepsEveryDefinitionOfATzid() {
         $this->caldavBackend->createCalendarObject($this->cal['id'], 'zone1.ics', $this->eventWithZone('zone1', '+0100', '12'));
         $this->caldavBackend->createCalendarObject($this->cal['id'], 'zone2.ics', $this->eventWithZone('zone2', '+0500', '13'));

@@ -255,7 +255,16 @@ class FreeBusyPlugin extends \ESN\JSON\BasePlugin {
      * @return array the busy periods, possibly empty
      */
     private function getEventBusyPeriods($calendar, $eventUri, $start, $end, $timeZone, $email) {
-        $vObject = VObject\Reader::read($calendar->getChild($eventUri)->get());
+        try {
+            $vObject = VObject\Reader::read($calendar->getChild($eventUri)->get());
+        } catch (VObject\ParseException $e) {
+            // An object stored before a parser got stricter: drop it too.
+            $this->server->getLogger()->error(
+                'Free/busy: ignoring unreadable ' . $calendar->getName() . '/' . $eventUri . ': ' . $e->getMessage()
+            );
+
+            return [];
+        }
 
         try {
             $expandedVObject = $vObject->expand($start, $end, $timeZone);

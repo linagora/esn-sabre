@@ -141,6 +141,26 @@ class CalendarMultiGetReportTest extends \ESN\DAV\ServerMock {
         $this->assertStringNotContainsString('FREQ=DAILY', $body);
     }
 
+    function testJsonMultiGetKeepsTheOtherObjectsWhenOneCannotBeParsed() {
+        $this->storeObjectNestedTooDeep($this->cal['id'], 'deep.ics', implode("\r\n", [
+            'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//test//EN', 'BEGIN:VEVENT',
+            'UID:deep', 'DTSTART:20261208T100000Z', 'DTEND:20261208T110000Z',
+            'END:VEVENT', 'END:VCALENDAR', ''
+        ]));
+
+        $response = $this->multiget([self::CALENDAR . 'deep.ics', self::CALENDAR . 'event1.ics'], [],
+            '<d:getetag/><c:calendar-data content-type="application/calendar+json"/>');
+
+        $this->assertEquals(207, $response->status);
+        $this->assertEquals([
+            self::CALENDAR . 'deep.ics' => [
+                'HTTP/1.1 200 OK' => ['getetag'],
+                'HTTP/1.1 422 Unprocessable Entity' => ['calendar-data'],
+            ],
+            self::CALENDAR . 'event1.ics' => ['HTTP/1.1 200 OK' => ['getetag', 'calendar-data']],
+        ], $this->propstats($response->getBodyAsString()));
+    }
+
     function testExpandedMultiGetStillAnswers404ForAnUnknownHref() {
         $this->storeEvent('every-second.ics', ['UID:every-second', 'DTSTART:20261210T100000Z', 'DTEND:20261210T100001Z', 'RRULE:FREQ=SECONDLY']);
 

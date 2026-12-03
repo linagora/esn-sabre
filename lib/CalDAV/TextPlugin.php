@@ -110,14 +110,18 @@ class TextPlugin extends \ESN\JSON\BasePlugin {
         foreach ($paths as $path) {
             list($properties) = $this->server->getPropertiesForPath($parentNodePath . '/' . $path, $props);
 
-            $calendarData[] = $properties[200]['{' . self::NS_CALDAV . '}calendar-data'];
+            $calendarData[$parentNodePath . '/' . $path] = $properties[200]['{' . self::NS_CALDAV . '}calendar-data'];
         }
 
         // The components are merged as by the ICS export, which keeps the
         // VTIMEZONEs the objects use, each definition of a TZID under a TZID
-        // of its own; the properties of the first object's VCALENDAR are kept.
+        // of its own, and leaves out an object that no longer parses; the
+        // properties of the first object's VCALENDAR that parses are kept.
         $merged = (new ICSExportPlugin())->mergeObjects([], $calendarData);
-        $vcal = VObject\Reader::read($calendarData[0]);
+        $vcal = $this->firstReadableObject($calendarData);
+        if ($vcal === null) {
+            return $merged->serialize();
+        }
         foreach ($vcal->getComponents() as $component) {
             $vcal->remove($component);
         }
@@ -126,6 +130,22 @@ class TextPlugin extends \ESN\JSON\BasePlugin {
         }
 
         return $vcal->serialize();
+    }
+
+    /**
+     * @param string[] $calendarData
+     * @return VObject\Document|null the first of $calendarData that parses
+     */
+    private function firstReadableObject(array $calendarData) {
+        foreach ($calendarData as $data) {
+            try {
+                return VObject\Reader::read($data);
+            } catch (VObject\ParseException $e) {
+                // Already logged by mergeObjects()
+            }
+        }
+
+        return null;
     }
 
     function send($code, $body, $setContentType = true) {

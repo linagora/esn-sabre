@@ -110,10 +110,31 @@ class FreeBusyQueryReport {
      */
     private function eventsInRange(ICalendar $calendar, array $filters): array {
         if ($this->isMongoSharedCalendar($calendar)) {
-            return $this->eventsFromSingleQuery($calendar, $filters);
+            return $this->readable($this->eventsFromSingleQuery($calendar, $filters));
         }
 
-        return array_map(fn($child) => $child->get(), $this->childrenOf($calendar, $calendar->calendarQuery($filters)));
+        return $this->readable(array_map(fn($child) => $child->get(), $this->childrenOf($calendar, $calendar->calendarQuery($filters))));
+    }
+
+    /**
+     * The events parsed, without those that no longer parse: an object stored
+     * before a parser got stricter must not fail the whole report.
+     */
+    private function readable(array $events): array {
+        $result = [];
+        foreach ($events as $event) {
+            if (!is_string($event) && !is_resource($event)) {
+                $result[] = $event;
+                continue;
+            }
+            try {
+                $result[] = Reader::read($event);
+            } catch (\Sabre\VObject\ParseException $e) {
+                error_log('FreeBusyQueryReport: skipping unreadable calendar object: ' . $e->getMessage());
+            }
+        }
+
+        return $result;
     }
 
     private function isMongoSharedCalendar(ICalendar $calendar): bool {

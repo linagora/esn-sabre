@@ -48,8 +48,16 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
 
         $timezones = new ExportedTimezones();
         $objects = [];
-        foreach ($inputObjects as $inputObject) {
-            $nodeComp = VObject\Reader::read($inputObject);
+        foreach ($inputObjects as $key => $inputObject) {
+            try {
+                $nodeComp = VObject\Reader::read($inputObject);
+            } catch (VObject\ParseException $e) {
+                // An object stored before a parser got stricter, such as one
+                // nesting components deeper than vobject now reads: it must not
+                // fail the export of its whole calendar. Log it and leave it out.
+                error_log('ICSExportPlugin: skipping unreadable calendar object ' . $key . ': ' . $e->getMessage());
+                continue;
+            }
 
             // getComponents(), not children(): a property of the VCALENDAR
             // named like a component is not one.

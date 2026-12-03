@@ -65,7 +65,14 @@ class SingleQueryReport {
             $properties = [];
 
             if ($wantsCalendarData) {
-                $properties[$calendarDataProp] = $this->renderCalendarData($object);
+                try {
+                    $properties[$calendarDataProp] = $this->renderCalendarData($object);
+                } catch (\Sabre\VObject\ParseException $e) {
+                    // An object stored before a parser got stricter must not
+                    // fail the whole REPORT of its calendar. Log it and leave it out.
+                    error_log('SingleQueryReport: skipping unreadable calendar object ' . $object['uri'] . ': ' . $e->getMessage());
+                    continue;
+                }
             }
             if ($wantsEtag) {
                 $properties[$etagProp] = $object['etag'];

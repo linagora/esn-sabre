@@ -12,7 +12,8 @@ use Sabre\VObject\ParseException;
 use Sabre\VObject\Reader;
 
 /**
- * Stores every email of the existing contacts, so that the `email` lookup finds them by any of their emails.
+ * Stores every email of the existing contacts, so that the `email` lookup finds them by any of their emails. Also
+ * repairs the emails a replica running the older code left stale by changing a contact during the rollout.
  */
 class Version0009BackfillContactEmails implements Migration
 {
@@ -29,11 +30,11 @@ class Version0009BackfillContactEmails implements Migration
         $cards = $database->selectCollection('cards');
         $context = ['migration' => $this->getName(), 'database' => $database->getDatabaseName()];
         $logger->info('Contact emails backfill starting', $context + ['batch_size' => self::BATCH_SIZE]);
-        $cursor = $cards->find([ContactEmails::FIELD => ['$exists' => false]], [
-            'projection' => ['_id' => 1, 'carddata' => 1],
+        $cursor = $cards->find([], [
+            'projection' => ['_id' => 1, 'carddata' => 1, ContactEmails::FIELD => 1],
             'sort' => ['_id' => 1],
             'batchSize' => self::BATCH_SIZE,
-            'typeMap' => ['root' => 'array', 'document' => 'array'],
+            'typeMap' => ['root' => 'array', 'document' => 'array', 'array' => 'array'],
         ]);
         $operations = [];
         $read = $updated = $skipped = $batch = 0;
@@ -48,7 +49,7 @@ class Version0009BackfillContactEmails implements Migration
         foreach ($cursor as $card) {
             $read++;
             try {
-                $operations[] = $this->buildUpdateOperation($card);
+                $operation = $this->buildUpdateOperation($card);
             } catch (ParseException | \UnexpectedValueException $error) {
                 $skipped++;
                 // Parser messages can contain vCard contents; log only a safe reason and the contact ID.
@@ -58,7 +59,11 @@ class Version0009BackfillContactEmails implements Migration
                 ]);
                 continue;
             }
+            if ($operation === null) {
+                continue;
+            }
 
+            $operations[] = $operation;
             if (count($operations) === self::BATCH_SIZE) {
                 $updated += $this->writeBatch($cards, $operations, ++$batch);
                 $operations = [];
@@ -77,7 +82,10 @@ class Version0009BackfillContactEmails implements Migration
         ]);
     }
 
-    private function buildUpdateOperation(array $card): array
+    /**
+     * @return array|null the update, null when the stored emails already match the vCard
+     */
+    private function buildUpdateOperation(array $card): ?array
     {
         if (!isset($card['carddata']) || !is_string($card['carddata'])) {
             throw new \UnexpectedValueException('Missing or non-string carddata');
@@ -86,10 +94,14 @@ class Version0009BackfillContactEmails implements Migration
         if (!$vcard instanceof VCard) {
             throw new \UnexpectedValueException('Expected a vCard');
         }
+        $emails = ContactEmails::of($vcard);
+        if (($card[ContactEmails::FIELD] ?? null) === $emails) {
+            return null;
+        }
         // DAV remains writable: a card changed since it was read already has its emails, from the write.
-        $filter = ['_id' => $card['_id'], 'carddata' => $card['carddata'], ContactEmails::FIELD => ['$exists' => false]];
+        $filter = ['_id' => $card['_id'], 'carddata' => $card['carddata']];
         // A direct update preserves payload, ETag, modification time and CardDAV sync state.
-        return ['updateOne' => [$filter, ['$set' => [ContactEmails::FIELD => ContactEmails::of($vcard)]]]];
+        return ['updateOne' => [$filter, ['$set' => [ContactEmails::FIELD => $emails]]]];
     }
 
     private function writeBatch(\MongoDB\Collection $cards, array $operations, int $batch): int

@@ -59,7 +59,7 @@ class Version0008BackfillContactEmailsTest extends TestCase
         }
     }
 
-    public function testBackfillRunsInBatchesSkipsInvalidCardsAndKeepsExistingValues(): void
+    public function testBackfillRunsInBatchesSkipsInvalidCardsAndRepairsStaleValues(): void
     {
         $cards = [];
         for ($id = 1; $id <= Version0008BackfillContactEmails::BATCH_SIZE; $id++) {
@@ -67,18 +67,20 @@ class Version0008BackfillContactEmailsTest extends TestCase
         }
         $cards[] = ['_id' => 501, 'carddata' => 'PRIVATE INVALID VCARD'];
         $cards[] = ['_id' => 502, 'carddata' => $this->vCard()];
-        $cards[] = ['_id' => 503, 'carddata' => $this->vCard('EMAIL:paul@work.test'), 'emails' => ['kept@work.test']];
+        // Written by a new replica, then changed by an older one during the rollout
+        $cards[] = ['_id' => 503, 'carddata' => $this->vCard('EMAIL:paul@work.test'), 'emails' => ['stale@work.test']];
+        $cards[] = ['_id' => 504, 'carddata' => $this->vCard('EMAIL:paul@work.test'), 'emails' => ['paul@work.test']];
         $this->database->cards->insertMany($cards);
 
         (new Version0008BackfillContactEmails())->up($this->database, $this->logger);
 
         $this->assertSame(['paul7@work.test'], iterator_to_array($this->database->cards->findOne(['_id' => 7])['emails'], false));
         $this->assertSame([], iterator_to_array($this->database->cards->findOne(['_id' => 502])['emails'], false));
-        $this->assertSame(['kept@work.test'], iterator_to_array($this->database->cards->findOne(['_id' => 503])['emails'], false));
+        $this->assertSame(['paul@work.test'], iterator_to_array($this->database->cards->findOne(['_id' => 503])['emails'], false));
         $this->assertSame(['_id' => 501, 'carddata' => 'PRIVATE INVALID VCARD'], (array)$this->database->cards->findOne(['_id' => 501]));
         $batchLogs = array_values(array_filter($this->logs->getRecords(), fn ($record) => $record['message'] === 'Contact emails backfill batch completed'));
         $this->assertCount(2, $batchLogs);
-        $this->assertSame(501, $batchLogs[1]['context']['contacts_updated']);
+        $this->assertSame(502, $batchLogs[1]['context']['contacts_updated']);
         $this->assertSame(1, $batchLogs[1]['context']['contacts_skipped']);
         $this->assertStringNotContainsString('PRIVATE INVALID VCARD', json_encode($this->logs->getRecords()));
     }

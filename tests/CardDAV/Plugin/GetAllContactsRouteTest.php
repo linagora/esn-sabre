@@ -562,6 +562,7 @@ class GetAllContactsRouteTest extends \ESN\CardDAV\PluginTestBase {
             'empty' => ['email='],
             'blank' => ['email=%20%20'],
             'mailto only' => ['email=mailto%3A'],
+            'not UTF-8' => ['email=%FF%40work.test'],
             'array' => ['email[]=alice%40example.org'],
             'with limit' => ['email=alice%40example.org&limit=10'],
             'with after' => ['email=alice%40example.org&after=' . ContactCursor::encode(self::CURSOR_CARD)],

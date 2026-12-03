@@ -750,8 +750,8 @@ class Plugin extends \ESN\JSON\BasePlugin {
         }
 
         $email = $queryParams['email'];
-        if (!is_string($email) || ContactEmails::normalize($email) === '') {
-            throw new BadRequest('email must be a non-empty string');
+        if (!is_string($email) || !mb_check_encoding($email, 'UTF-8') || ContactEmails::normalize($email) === '') {
+            throw new BadRequest('email must be a non-empty UTF-8 string');
         }
 
         $cards = $node->getChildren(0, 0, null, [ 'email' => trim($email) ]);
@@ -841,8 +841,8 @@ class Plugin extends \ESN\JSON\BasePlugin {
         }
 
         $email = $queryParams['email'];
-        if (!is_string($email) || ContactEmails::normalize($email) === '') {
-            throw new BadRequest('email must be a non-empty string');
+        if (!is_string($email) || !mb_check_encoding($email, 'UTF-8') || ContactEmails::normalize($email) === '') {
+            throw new BadRequest('email must be a non-empty UTF-8 string');
         }
 
         $items = $node->getContactsByEmail(ContactSources::fromQueryParameters($queryParams), trim($email), $this->canReadContactSource(...));

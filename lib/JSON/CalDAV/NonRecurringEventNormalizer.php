@@ -2,6 +2,7 @@
 
 namespace ESN\JSON\CalDAV;
 
+use ESN\Utils\Utils;
 use Sabre\VObject;
 use Sabre\VObject\Component\VCalendar;
 use Sabre\VObject\Component\VEvent;
@@ -24,7 +25,7 @@ class NonRecurringEventNormalizer {
      * would only copy, filter and convert its VEVENTs.
      */
     public function supports(VCalendar $vObject): bool {
-        foreach ($vObject->select('VEVENT') as $vevent) {
+        foreach (Utils::eventComponents($vObject) as $vevent) {
             if ($this->isRecurrent($vevent)) {
                 return false;
             }
@@ -134,7 +135,9 @@ class NonRecurringEventNormalizer {
         );
 
         unset($vObject->PRODID);
-        array_walk($propertyNames, fn($name) => $vObject->remove($name));
+        // Removed one by one: removing them by name would also drop the components
+        // sharing it, like the event for a calendar-level property named VEVENT (issue #973)
+        $vObject->removeChildren($properties);
         array_walk($missingDefaults, fn($value, $name) => $vObject->add($name, $value));
         array_walk($properties, fn($property) => $vObject->add($property));
     }

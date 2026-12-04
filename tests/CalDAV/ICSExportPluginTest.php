@@ -345,4 +345,93 @@ class ICSExportPluginTest extends \PHPUnit\Framework\TestCase {
 
         $this->assertSame(['Custom', 'Custom-2'], $this->tzids($merged));
     }
+
+    /**
+     * The instant of the DTSTART of each event, read in its own object.
+     */
+    private function utcStartsInTheirObject(...$objects) {
+        $starts = [];
+        foreach ($objects as $object) {
+            foreach (\Sabre\VObject\Reader::read($object)->select('VEVENT') as $vevent) {
+                $starts[(string) $vevent->UID] = $vevent->DTSTART->getDateTime()
+                    ->setTimezone(new \DateTimeZone('UTC'))->format('Ymd\THis');
+            }
+        }
+        ksort($starts);
+
+        return $starts;
+    }
+
+    private function assertEveryEventReadAsInItsObject(array $inputObjects) {
+        $merged = (new ICSExportPlugin())->mergeObjects([], $inputObjects);
+        $starts = $this->utcStarts($merged);
+        ksort($starts);
+
+        $this->assertSame($this->utcStartsInTheirObject(...array_values($inputObjects)), $starts);
+
+        return $merged->serialize();
+    }
+
+    /**
+     * linagora/esn-sabre#976
+     */
+    function testMergeDoesNotResolveAnUndefinedTzidThroughAnotherObject() {
+        $defining = $this->calendarOf($this->customZone('-0500', 'Office'), $this->eventIn('office', '05', 'Office'));
+        $undefined = $this->calendarOf($this->eventIn('undefined', '06', 'Office'));
+
+        $this->assertEveryEventReadAsInItsObject(['a.ics' => $defining, 'b.ics' => $undefined]);
+        $this->assertEveryEventReadAsInItsObject(['a.ics' => $undefined, 'b.ics' => $defining]);
+    }
+
+    function testMergeRewritesEveryUndefinedTzidParameterOfAnObject() {
+        $defining = $this->calendarOf($this->customZone('-0500', 'Office'), $this->eventIn('office', '05', 'Office'));
+        $undefined = $this->calendarOf($this->eventIn('undefined', '06', 'Office', [
+            'RRULE:FREQ=DAILY;COUNT=5',
+            'EXDATE;TZID=Office:20260107T100000',
+        ]));
+
+        $serialized = $this->assertEveryEventReadAsInItsObject(['a.ics' => $defining, 'b.ics' => $undefined]);
+
+        $this->assertStringNotContainsString('TZID=Office:', $this->withoutEvent($serialized, 'office'));
+        $this->assertStringContainsString("EXDATE;TZID=UTC:20260107T100000\r\n", $serialized);
+    }
+
+    function testMergeKeepsAnUndefinedTzidNoObjectDefines() {
+        $undefined = $this->calendarOf($this->eventIn('undefined', '06', 'Office'));
+        $other = $this->calendarOf($this->customZone('-0500', 'Elsewhere'), $this->eventIn('other', '05', 'Elsewhere'));
+
+        $serialized = $this->assertEveryEventReadAsInItsObject(['a.ics' => $other, 'b.ics' => $undefined]);
+
+        $this->assertStringContainsString("DTSTART;TZID=Office:20260106T100000\r\n", $serialized);
+    }
+
+    function testMergeKeepsAnUndefinedKnownTzidThatAnotherObjectDefinesAlike() {
+        $defining = $this->calendarOf($this->customZone('+0100', 'Europe/Paris'), $this->eventIn('paris', '05', 'Europe/Paris'));
+        $undefined = $this->calendarOf($this->eventIn('undefined', '06', 'Europe/Paris'));
+
+        $serialized = $this->assertEveryEventReadAsInItsObject(['a.ics' => $undefined, 'b.ics' => $defining]);
+
+        $this->assertStringContainsString("DTSTART;TZID=Europe/Paris:20260106T100000\r\n", $serialized);
+    }
+
+    function testMergeRenamesAnUndefinedKnownTzidToItsZoneWhenAnotherObjectDefinesItOtherwise() {
+        $defining = $this->calendarOf(
+            $this->customZone('-0500', 'Romance Standard Time'),
+            $this->eventIn('office', '05', 'Romance Standard Time')
+        );
+        $undefined = $this->calendarOf($this->eventIn('undefined', '06', 'Romance Standard Time'));
+
+        $serialized = $this->assertEveryEventReadAsInItsObject(['a.ics' => $undefined, 'b.ics' => $defining]);
+
+        $this->assertStringContainsString("DTSTART;TZID=Europe/Paris:20260106T100000\r\n", $serialized);
+    }
+
+    function testMergeWritesInUtcAnUndefinedTzidWhoseZoneIsAlsoDefinedOtherwise() {
+        $defining = $this->calendarOf($this->customZone('-0500', 'Europe/Paris'), $this->eventIn('paris', '05', 'Europe/Paris'));
+        $undefined = $this->calendarOf($this->eventIn('undefined', '06', 'Europe/Paris'));
+
+        $serialized = $this->assertEveryEventReadAsInItsObject(['a.ics' => $undefined, 'b.ics' => $defining]);
+
+        $this->assertStringContainsString("DTSTART:20260106T090000Z\r\n", $serialized);
+    }
 }

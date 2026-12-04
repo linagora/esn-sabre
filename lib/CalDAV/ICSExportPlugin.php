@@ -14,6 +14,9 @@ use Sabre\VObject;
  *   object are exported at the wrong time (linagora/sabre-vobject#173). The
  *   second definition is exported under a TZID of its own, which the TZID
  *   parameters of its object are rewritten to.
+ * - A TZID an object uses without defining it is not read through another
+ *   object's definition of that TZID: it is rewritten when the export would
+ *   resolve it to another zone than its object does (see UndefinedTzids).
  */
 class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
 
@@ -47,6 +50,7 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
         $calendar = parent::mergeObjects($properties, []);
 
         $timezones = new ExportedTimezones();
+        $undefinedTzids = new UndefinedTzids();
         $objects = [];
         foreach ($inputObjects as $key => $inputObject) {
             try {
@@ -65,9 +69,14 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
             $raws = $nodeComp instanceof VObject\Component\VCalendar
                 ? $this->rawTimezones($inputObject, $components)
                 : [];
-            $renamedTzids = $this->exportTimezones($components, $raws, $timezones);
+            $definitions = $this->firstDefinitions($components);
+            $tzidMapping = new TzidMapping(
+                $this->exportTimezones($definitions, $raws, $timezones),
+                $this->definedTzids($definitions),
+                $undefinedTzids
+            );
             // Appended one by one: array_merge() would copy the growing list for every object.
-            foreach ($this->exportedObjects($components, $renamedTzids) as $object) {
+            foreach ($this->exportedObjects($components, $tzidMapping) as $object) {
                 $objects[] = $object;
             }
 
@@ -75,8 +84,13 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
             $nodeComp->destroy();
         }
 
-        foreach (array_merge($timezones->components(), $objects) as $component) {
-            $calendar->add($component);
+        foreach ($timezones->components() as $timezone) {
+            $calendar->add($timezone);
+        }
+        // Once every VTIMEZONE is known, whatever the order of the objects.
+        $undefinedTzids->bindTo($calendar);
+        foreach ($objects as $object) {
+            $calendar->add($object);
         }
 
         return $calendar;
@@ -119,14 +133,14 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
     /**
      * Adds the time zones of one object to the export.
      *
-     * @param VObject\Component[] $components The components of the object
+     * @param VObject\Component[] $definitions The first VTIMEZONE of each TZID, see firstDefinitions()
      * @param string[] $raws The text of each VTIMEZONE, see rawTimezones()
      * @param ExportedTimezones $timezones
      * @return array TZID in the object => TZID it is exported under, when they differ
      */
-    private function exportTimezones(array $components, array $raws, ExportedTimezones $timezones) {
+    private function exportTimezones(array $definitions, array $raws, ExportedTimezones $timezones) {
         $renamedTzids = [];
-        foreach ($this->firstDefinitions($components) as $index => $vtimezone) {
+        foreach ($definitions as $index => $vtimezone) {
             $tzid = (string) $vtimezone->TZID;
             $exportedTzid = $timezones->add($vtimezone, $raws[$index] ?? null);
             if ($exportedTzid !== $tzid) {
@@ -163,18 +177,31 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
     }
 
     /**
-     * Copies of the objects of $components, with their TZID parameters renamed.
+     * The TZIDs of $definitions, as keys.
+     *
+     * @param VObject\Component[] $definitions
+     * @return array
+     */
+    private function definedTzids(array $definitions) {
+        return array_fill_keys(
+            array_map(fn(VObject\Component $vtimezone) => (string) $vtimezone->TZID, array_values($definitions)),
+            true
+        );
+    }
+
+    /**
+     * Copies of the objects of $components, with their TZID parameters mapped.
      *
      * @param VObject\Component[] $components
-     * @param array $renamedTzids TZID => new TZID
+     * @param TzidMapping $tzidMapping
      * @return VObject\Component[]
      */
-    private function exportedObjects(array $components, array $renamedTzids) {
+    private function exportedObjects(array $components, TzidMapping $tzidMapping) {
         $objects = [];
         foreach ($components as $component) {
             if (in_array($component->name, self::OBJECT_COMPONENTS, true)) {
                 $object = clone $component;
-                $this->renameTzidParameters($object, $renamedTzids);
+                $this->mapTzidParameters($object, $tzidMapping);
                 $objects[] = $object;
             }
         }
@@ -183,36 +210,20 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
     }
 
     /**
-     * Rewrites the TZID parameters of the properties of $component and of its
+     * Maps the TZID parameters of the properties of $component and of its
      * sub-components (VALARM...).
      *
      * @param VObject\Component $component
-     * @param array $renamedTzids TZID => new TZID
+     * @param TzidMapping $tzidMapping
      * @return void
      */
-    private function renameTzidParameters(VObject\Component $component, array $renamedTzids) {
+    private function mapTzidParameters(VObject\Component $component, TzidMapping $tzidMapping) {
         foreach ($component->children() as $child) {
             if ($child instanceof VObject\Component) {
-                $this->renameTzidParameters($child, $renamedTzids);
+                $this->mapTzidParameters($child, $tzidMapping);
             } else {
-                $this->renameTzidParameter($child, $renamedTzids);
+                $tzidMapping->map($child);
             }
-        }
-    }
-
-    /**
-     * @param VObject\Property $property
-     * @param array $renamedTzids TZID => new TZID
-     * @return void
-     */
-    private function renameTzidParameter(VObject\Property $property, array $renamedTzids) {
-        if (!isset($property['TZID'])) {
-            return;
-        }
-
-        $tzid = (string) $property['TZID'];
-        if (isset($renamedTzids[$tzid])) {
-            $property['TZID'] = $renamedTzids[$tzid];
         }
     }
 }

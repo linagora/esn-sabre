@@ -104,12 +104,7 @@ class ExportedTimezones {
 
         // The same serialized text: no need to resolve the zone.
         if (isset($this->definitions[$tzid][$serialized])) {
-            $exportedTzid = $this->definitions[$tzid][$serialized][0];
-            if ($raw !== null) {
-                $this->byRaw[$raw] = $exportedTzid;
-            }
-
-            return $exportedTzid;
+            return $this->rememberRaw($raw, $this->definitions[$tzid][$serialized][0]);
         }
 
         $resolvedName = self::resolvedName($vtimezone);
@@ -120,33 +115,71 @@ class ExportedTimezones {
             return $exportedTzid;
         }
 
-        $exportedTzid = $this->uniqueTzid($tzid);
-        $timezone = clone $vtimezone;
-        if ($exportedTzid !== $tzid) {
-            $timezone->TZID = $exportedTzid;
-        }
-        $exportedZone = self::keepZone($timezone, $resolvedName);
-        if ($resolvedName !== null && $exportedZone !== $resolvedName) {
-            // Its rules are not those of its zone, and X-LIC-LOCATION does
-            // not name it: export the zone itself.
-            $generated = self::generated($resolvedName, $exportedTzid);
-            if ($generated !== null) {
-                [$timezone, $exportedZone] = $generated;
-            }
-        }
-        $this->exportedZones[$exportedTzid] = $exportedZone;
-
-        $this->components[] = $timezone;
+        $exportedTzid = $this->export($vtimezone, $tzid, $resolvedName);
         $this->definitions[$tzid][$serialized] = [$exportedTzid, $resolvedName];
+
+        return $this->rememberRaw($raw, $exportedTzid);
+    }
+
+    /**
+     * Records that the text $raw is exported under $exportedTzid, when it is known.
+     *
+     * @param string|null $raw
+     * @param string $exportedTzid
+     * @return string $exportedTzid
+     */
+    private function rememberRaw(?string $raw, $exportedTzid) {
         if ($raw !== null) {
             $this->byRaw[$raw] = $exportedTzid;
         }
+
+        return $exportedTzid;
+    }
+
+    /**
+     * Exports a copy of $vtimezone, a definition of $tzid, under a TZID not used yet.
+     *
+     * @param VObject\Component $vtimezone
+     * @param string $tzid
+     * @param string|null $resolvedName The zone its object reads it in
+     * @return string The TZID it is exported under
+     */
+    private function export(VObject\Component $vtimezone, $tzid, $resolvedName) {
+        $exportedTzid = $this->uniqueTzid($tzid);
+        [$timezone, $exportedZone] = self::exportedCopy($vtimezone, $exportedTzid, $resolvedName);
+
+        $this->components[] = $timezone;
+        $this->exportedZones[$exportedTzid] = $exportedZone;
         if ($resolvedName !== null && $exportedZone === $resolvedName) {
             $this->byZone[$tzid][$resolvedName] ??= $exportedTzid;
         }
         $this->usedTzids[$exportedTzid] = true;
 
         return $exportedTzid;
+    }
+
+    /**
+     * The copy of $vtimezone exported under $exportedTzid, resolving to
+     * $resolvedName on its own when it can be made to.
+     *
+     * @param VObject\Component $vtimezone
+     * @param string $exportedTzid
+     * @param string|null $resolvedName The zone its object reads it in
+     * @return array [VTIMEZONE, name of the zone it resolves to on its own]
+     */
+    private static function exportedCopy(VObject\Component $vtimezone, $exportedTzid, $resolvedName) {
+        $timezone = clone $vtimezone;
+        if ($exportedTzid !== (string) $vtimezone->TZID) {
+            $timezone->TZID = $exportedTzid;
+        }
+        $exportedZone = self::keepZone($timezone, $resolvedName);
+        if ($resolvedName === null || $exportedZone === $resolvedName) {
+            return [$timezone, $exportedZone];
+        }
+
+        // Its rules are not those of its zone, and X-LIC-LOCATION does not
+        // name it: export the zone itself.
+        return self::generated($resolvedName, $exportedTzid) ?? [$timezone, $exportedZone];
     }
 
     /**
@@ -245,8 +278,27 @@ class ExportedTimezones {
         $vtimezone->TZID = $zone;
         $vtimezone->{'X-LIC-LOCATION'} = $zone;
 
-        $begin = gmmktime(0, 0, 0, 1, 1, self::GENERATED_FROM);
         $until = gmmktime(0, 0, 0, 1, 1, self::GENERATED_UNTIL);
+        $onsets = self::onsets($timezone, gmmktime(0, 0, 0, 1, 1, self::GENERATED_FROM), $until);
+        [$rules, $covered] = self::yearlyRules($onsets, $until);
+        foreach ($onsets as $index => $onset) {
+            if (!isset($covered[$index])) {
+                $vtimezone->add(self::observance($calendar, $onset, $rules[$index] ?? null));
+            }
+        }
+
+        return $vtimezone;
+    }
+
+    /**
+     * The state of $timezone at $begin, then each of its transitions up to $until.
+     *
+     * @param \DateTimeZone $timezone
+     * @param int $begin
+     * @param int $until
+     * @return array[] Each onset: its timestamp, the offsets before and after, whether it is DST, its abbreviation
+     */
+    private static function onsets(\DateTimeZone $timezone, $begin, $until) {
         $onsets = [];
         $previous = null;
         foreach ($timezone->getTransitions($begin, $until) ?: [] as $transition) {
@@ -264,45 +316,58 @@ class ExportedTimezones {
             $onsets[] = ['ts' => $begin, 'from' => $offset, 'to' => $offset, 'dst' => false, 'abbr' => ''];
         }
 
-        // Index of the first onset of a yearly rule => its RRULE; the onsets it gives after that one.
+        return $onsets;
+    }
+
+    /**
+     * The yearly rule each kind of onset follows at the end of the range, if any.
+     *
+     * @param array[] $onsets
+     * @param int $until
+     * @return array [index of the first onset of a yearly rule => its RRULE, the onsets it gives after that one as keys]
+     */
+    private static function yearlyRules(array $onsets, $until) {
         $rules = [];
         $covered = [];
         foreach ([true, false] as $dst) {
-            $indexes = [];
-            foreach ($onsets as $index => $onset) {
-                // The first onset is the state at $begin, not a transition.
-                if ($index > 0 && $onset['dst'] === $dst) {
-                    $indexes[] = $index;
-                }
-            }
+            // The first onset is the state at $begin, not a transition.
+            $indexes = array_values(array_filter(
+                array_keys($onsets),
+                fn($index) => $index > 0 && $onsets[$index]['dst'] === $dst
+            ));
             $rule = self::yearlyRule($onsets, $indexes, $until);
-            if ($rule !== null) {
-                [$run, $rrule] = $rule;
-                $rules[$run[0]] = $rrule;
-                foreach (array_slice($run, 1) as $index) {
-                    $covered[$index] = true;
-                }
-            }
-        }
-
-        foreach ($onsets as $index => $onset) {
-            if (isset($covered[$index])) {
+            if ($rule === null) {
                 continue;
             }
-            $observance = $calendar->createComponent($onset['dst'] ? 'DAYLIGHT' : 'STANDARD');
-            $observance->DTSTART = gmdate('Ymd\THis', $onset['ts'] + $onset['from']);
-            if (isset($rules[$index])) {
-                $observance->RRULE = $rules[$index];
-            }
-            $observance->TZOFFSETFROM = self::offset($onset['from']);
-            $observance->TZOFFSETTO = self::offset($onset['to']);
-            if ($onset['abbr'] !== '') {
-                $observance->TZNAME = $onset['abbr'];
-            }
-            $vtimezone->add($observance);
+            [$run, $rrule] = $rule;
+            $rules[$run[0]] = $rrule;
+            $covered += array_fill_keys(array_slice($run, 1), true);
         }
 
-        return $vtimezone;
+        return [$rules, $covered];
+    }
+
+    /**
+     * The DAYLIGHT or STANDARD component of $onset.
+     *
+     * @param VObject\Component\VCalendar $calendar
+     * @param array $onset
+     * @param string|null $rrule The yearly rule it starts, if any
+     * @return VObject\Component
+     */
+    private static function observance(VObject\Component\VCalendar $calendar, array $onset, $rrule) {
+        $observance = $calendar->createComponent($onset['dst'] ? 'DAYLIGHT' : 'STANDARD');
+        $observance->DTSTART = gmdate('Ymd\THis', $onset['ts'] + $onset['from']);
+        if ($rrule !== null) {
+            $observance->RRULE = $rrule;
+        }
+        $observance->TZOFFSETFROM = self::offset($onset['from']);
+        $observance->TZOFFSETTO = self::offset($onset['to']);
+        if ($onset['abbr'] !== '') {
+            $observance->TZNAME = $onset['abbr'];
+        }
+
+        return $observance;
     }
 
     /**
@@ -349,22 +414,32 @@ class ExportedTimezones {
             return null;
         }
 
+        return [$run, 'FREQ=YEARLY;BYMONTH=' . $last['month'] . ';BYDAY=' . self::byDay($last, $first, $latest)];
+    }
+
+    /**
+     * The BYDAY part of a yearly rule whose onsets fall on the weekday of
+     * $last, from day $first to day $latest of its month.
+     *
+     * @param array $last The local parts of the last onset of the rule
+     * @param int $first
+     * @param int $latest
+     * @return string
+     */
+    private static function byDay(array $last, $first, $latest) {
         // The seven days the weekday falls in: from $latest - 6 to $first.
         $weekday = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'][$last['weekday'] - 1];
-        $rule = 'FREQ=YEARLY;BYMONTH=' . $last['month'] . ';BYDAY=';
         if ($last['month'] !== 2 && $last['days'] - 6 >= $latest - 6 && $last['days'] - 6 <= $first) {
-            $rule .= '-1' . $weekday;
-        } else {
-            $start = $latest - 6;
-            $nth = intdiv($start + 5, 7) * 7 + 1;
-            if ($nth <= $first && $nth + 6 <= 28) {
-                $rule .= (intdiv($nth - 1, 7) + 1) . $weekday;
-            } else {
-                $rule .= $weekday . ';BYMONTHDAY=' . implode(',', range($start, $start + 6));
-            }
+            return '-1' . $weekday;
         }
 
-        return [$run, $rule];
+        $start = $latest - 6;
+        $nth = intdiv($start + 5, 7) * 7 + 1;
+        if ($nth <= $first && $nth + 6 <= 28) {
+            return (intdiv($nth - 1, 7) + 1) . $weekday;
+        }
+
+        return $weekday . ';BYMONTHDAY=' . implode(',', range($start, $start + 6));
     }
 
     /**

@@ -111,13 +111,7 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
      * @return string[] Index of the VTIMEZONE among the VTIMEZONEs of $components => its text
      */
     private function rawTimezones($input, array $components) {
-        $count = 0;
-        foreach ($components as $component) {
-            if ($component->name === 'VTIMEZONE') {
-                $count++;
-            }
-        }
-
+        $count = count($this->vtimezones($components));
         if ($count === 0
             || !is_string($input)
             || preg_match(self::FOLDED_DELIMITER, $input) !== 0
@@ -165,33 +159,59 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
      * @return VObject\Component[] Index of the VTIMEZONE among the VTIMEZONEs of $components => VTIMEZONE
      */
     private function readDefinitions(VObject\Component $object, array $components) {
-        $byTzid = [];
-        $index = 0;
-        foreach ($components as $component) {
-            if ($component->name !== 'VTIMEZONE') {
-                continue;
-            }
-            $byTzid[(string) $component->TZID][$index] = $component;
-            $index++;
-        }
-
         $definitions = [];
-        foreach ($byTzid as $tzid => $candidates) {
-            $chosen = array_key_first($candidates);
-            if (count($candidates) > 1) {
-                $read = ExportedTimezones::zoneName((string) $tzid, $object);
-                foreach ($candidates as $candidateIndex => $candidate) {
-                    if ($read !== null && ExportedTimezones::standaloneZoneName($candidate) === $read) {
-                        $chosen = $candidateIndex;
-                        break;
-                    }
-                }
-            }
+        foreach ($this->timezonesByTzid($components) as $tzid => $candidates) {
+            $chosen = $this->readDefinition($object, (string) $tzid, $candidates);
             $definitions[$chosen] = $candidates[$chosen];
         }
         ksort($definitions);
 
         return $definitions;
+    }
+
+    /**
+     * @param VObject\Component[] $components
+     * @return array TZID => [index of the VTIMEZONE among the VTIMEZONEs of $components => VTIMEZONE]
+     */
+    private function timezonesByTzid(array $components) {
+        $byTzid = [];
+        foreach ($this->vtimezones($components) as $index => $vtimezone) {
+            $byTzid[(string) $vtimezone->TZID][$index] = $vtimezone;
+        }
+
+        return $byTzid;
+    }
+
+    /**
+     * The index of the definition of $tzid that $object reads $tzid with,
+     * see readDefinitions().
+     *
+     * @param VObject\Component $object
+     * @param string $tzid
+     * @param VObject\Component[] $candidates Index => VTIMEZONE of $tzid, at least one
+     * @return int
+     */
+    private function readDefinition(VObject\Component $object, $tzid, array $candidates) {
+        $read = count($candidates) > 1 ? ExportedTimezones::zoneName($tzid, $object) : null;
+        if ($read === null) {
+            return array_key_first($candidates);
+        }
+
+        foreach ($candidates as $index => $candidate) {
+            if (ExportedTimezones::standaloneZoneName($candidate) === $read) {
+                return $index;
+            }
+        }
+
+        return array_key_first($candidates);
+    }
+
+    /**
+     * @param VObject\Component[] $components
+     * @return VObject\Component[] The VTIMEZONEs of $components, indexed from 0
+     */
+    private function vtimezones(array $components) {
+        return array_values(array_filter($components, fn($component) => $component->name === 'VTIMEZONE'));
     }
 
     /**
@@ -257,19 +277,31 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
         }
 
         foreach ($deferred as [$first, $end, $renamedTzids, $undefinedTzids]) {
-            foreach ($undefinedTzids as $tzid => $zone) {
-                $tzid = (string) $tzid;
-                $exportedTzid = $timezones->tzidFor($tzid, $zone);
-                if ($exportedTzid !== $tzid) {
-                    $renamedTzids[$tzid] = $exportedTzid;
-                }
-            }
+            $renamedTzids = array_replace($renamedTzids, $this->renamedUndefinedTzids($undefinedTzids, $timezones));
             if ($renamedTzids) {
-                for ($i = $first; $i < $end; $i++) {
-                    $this->renameTzidParameters($objects[$i], $renamedTzids);
+                foreach (array_slice($objects, $first, $end - $first) as $object) {
+                    $this->renameTzidParameters($object, $renamedTzids);
                 }
             }
         }
+    }
+
+    /**
+     * @param array $undefinedTzids Undefined TZID => zone its object reads it in
+     * @param ExportedTimezones $timezones
+     * @return array Undefined TZID => TZID it is exported under, when they differ
+     */
+    private function renamedUndefinedTzids(array $undefinedTzids, ExportedTimezones $timezones) {
+        $renamedTzids = [];
+        foreach ($undefinedTzids as $tzid => $zone) {
+            $tzid = (string) $tzid;
+            $exportedTzid = $timezones->tzidFor($tzid, $zone);
+            if ($exportedTzid !== $tzid) {
+                $renamedTzids[$tzid] = $exportedTzid;
+            }
+        }
+
+        return $renamedTzids;
     }
 
     /**

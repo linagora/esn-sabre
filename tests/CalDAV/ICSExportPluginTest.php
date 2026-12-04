@@ -214,6 +214,22 @@ class ICSExportPluginTest extends \PHPUnit\Framework\TestCase {
         $this->assertSame(['a' => '20260105T090000', 'b' => '20260106T090000'], $this->utcStarts($merged));
     }
 
+    function testMergeKeepsTheZoneOfARenamedDefinitionResolvedByItsName() {
+        $a = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Asia/Tokyo\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0900\r\nTZOFFSETTO:+0800\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n"
+            . "BEGIN:VEVENT\r\nUID:t1\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;TZID=Asia/Tokyo:20260105T100000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        $b = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Asia/Tokyo\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETTO:+0900\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n"
+            . "BEGIN:VEVENT\r\nUID:t2\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;TZID=Asia/Tokyo:20260106T100000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        $expected = \Sabre\VObject\Reader::read($b)->VEVENT->DTSTART->getDateTime()->getTimestamp();
+
+        $merged = (new ICSExportPlugin())->mergeObjects([], ['a.ics' => $a, 'b.ics' => $b]);
+        $export = \Sabre\VObject\Reader::read($merged->serialize());
+
+        $this->assertSame(['Asia/Tokyo', 'Asia/Tokyo-2'], $this->tzids($merged));
+        $starts = array_column(array_map(fn ($vevent) => [(string) $vevent->UID, $vevent->DTSTART->getDateTime()->getTimestamp()],
+            $export->select('VEVENT')), 1, 0);
+        $this->assertSame($expected, $starts['t2']);
+    }
+
     /**
      * The merge when each object is read from a stream: its VTIMEZONEs are
      * then always serialized to be recognised.

@@ -45,6 +45,23 @@ class ExportedTimezonesTest extends \PHPUnit\Framework\TestCase {
         $this->assertSame(1, $other->getTimeZoneCalls);
     }
 
+    function testARenamedDefinitionNamesTheZoneItResolvedTo() {
+        $timezones = new ExportedTimezones();
+        $timezones->add($this->fixedZone('Asia/Tokyo', '+0800'));
+
+        $this->assertSame('Asia/Tokyo-2', $timezones->add($this->fixedZone('Asia/Tokyo', '+0900')));
+        $this->assertNull($timezones->components()[0]->{'X-LIC-LOCATION'});
+        $this->assertSame('Asia/Tokyo', (string) $timezones->components()[1]->{'X-LIC-LOCATION'});
+    }
+
+    function testARenamedDefinitionResolvedToAnOffsetNamesNoZone() {
+        $timezones = new ExportedTimezones();
+        $timezones->add($this->fixedZone('Custom', '+0100'));
+
+        $this->assertSame('Custom-2', $timezones->add($this->fixedZone('Custom', '+0200')));
+        $this->assertNull($timezones->components()[1]->{'X-LIC-LOCATION'});
+    }
+
     function testEachNewDefinitionTakesTheFirstFreeSuffixSkippingARealTzid() {
         $timezones = new ExportedTimezones();
 

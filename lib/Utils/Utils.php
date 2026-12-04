@@ -419,7 +419,7 @@ class Utils {
      */
     static function hasMasterEvent($vCalendar) {
         foreach ($vCalendar->select('VEVENT') as $vevent) {
-            if (!isset($vevent->{'RECURRENCE-ID'})) {
+            if ($vevent instanceof \Sabre\VObject\Component\VEvent && !isset($vevent->{'RECURRENCE-ID'})) {
                 return true;
             }
         }

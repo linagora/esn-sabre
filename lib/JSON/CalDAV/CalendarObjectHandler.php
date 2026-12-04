@@ -459,8 +459,7 @@ class CalendarObjectHandler {
 
     private function removeEventsOutsideTimeRange($vObject, $start, $end) {
         // Post-filtering: Remove events outside the time range
-        $vevents = $vObject->select('VEVENT');
-        foreach ($vevents as $vevent) {
+        foreach ($this->eventComponents($vObject) as $vevent) {
             // A VEVENT without a usable DTSTART cannot be positioned in time: leave it untouched
             if (!$this->isDateTimeProperty($vevent->DTSTART)) {
                 continue;
@@ -530,11 +529,9 @@ class CalendarObjectHandler {
         $expandedObject = $this->expand($vObject, $start, $end);
 
         // Sabre's VObject doesn't return the RECURRENCE-ID in the first
-        // occurrence, we'll need to do this ourselves. We take advantage
-        // of the fact that the object getter for VEVENT will always return
-        // the first one.
-        $vevent = $expandedObject->VEVENT;
-        if (is_object($vevent)) {
+        // occurrence, we'll need to do this ourselves on the first one.
+        $vevent = current($this->eventComponents($expandedObject));
+        if ($vevent !== false) {
             $this->addRecurrenceIdToFirstOccurrence($vevent);
         }
 
@@ -554,13 +551,13 @@ class CalendarObjectHandler {
     private function hasNoOccurrenceInRange($vObject, $hadMasterEvent, $timeRange) {
         [$start, $end] = $timeRange;
 
-        return $start && $end && $hadMasterEvent && !isset($vObject->VEVENT);
+        return $start && $end && $hadMasterEvent && empty($this->eventComponents($vObject));
     }
 
     private function normalizeEventsWithoutMaster($vObject) {
         // Convert dates to UTC to match expand() behavior
         // IMPORTANT: Must be done BEFORE removing VTIMEZONE, as conversion needs timezone info
-        foreach ($vObject->select('VEVENT') as $vevent) {
+        foreach ($this->eventComponents($vObject) as $vevent) {
             $this->convertDateTimeToUTC($vevent, 'DTSTART');
             $this->convertDateTimeToUTC($vevent, 'DTEND');
             $this->convertDateTimeToUTC($vevent, 'RECURRENCE-ID');
@@ -569,6 +566,17 @@ class CalendarObjectHandler {
         // Remove VTIMEZONE to match expand() behavior
         unset($vObject->VTIMEZONE);
         // Keep the original vObject instead of the empty expanded one
+    }
+
+    /**
+     * The VEVENT components of the object: select('VEVENT') also returns calendar-level
+     * properties named VEVENT, which are not events (issue #973).
+     */
+    private function eventComponents($vObject) {
+        return array_values(array_filter(
+            $vObject->select('VEVENT'),
+            fn($child) => $child instanceof VObject\Component\VEvent
+        ));
     }
 
     private function addRecurrenceIdToFirstOccurrence($vevent) {

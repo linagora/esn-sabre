@@ -418,13 +418,27 @@ class Utils {
      * @return bool
      */
     static function hasMasterEvent($vCalendar) {
-        foreach ($vCalendar->select('VEVENT') as $vevent) {
+        foreach (self::eventComponents($vCalendar) as $vevent) {
             if (!isset($vevent->{'RECURRENCE-ID'})) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * The VEVENT components of the calendar: select('VEVENT') also returns
+     * calendar-level properties named VEVENT, which are not events (issue #973).
+     *
+     * @param \Sabre\VObject\Component $vCalendar
+     * @return \Sabre\VObject\Component\VEvent[]
+     */
+    static function eventComponents($vCalendar): array {
+        return array_values(array_filter(
+            $vCalendar->select('VEVENT'),
+            fn ($child) => $child instanceof \Sabre\VObject\Component\VEvent
+        ));
     }
 
     static function isHiddenPrivateEvent($vevent, $node, $userPrincipal) {

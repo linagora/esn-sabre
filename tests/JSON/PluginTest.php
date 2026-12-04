@@ -3740,6 +3740,40 @@ END:VCALENDAR
         $this->assertCount(0, $this->vEventsOfExpandResponse($response));
     }
 
+    function testExpandEventWithCalendarPropertyNamedVeventShouldNotFail() {
+        // Issue #973: a calendar-level property named VEVENT is returned by select('VEVENT')
+        // but is not an event and must be ignored by the post-filter
+        $this->expectEventsOfObjectWithVeventProperty(
+            "BEGIN:VEVENT\r\nUID:dup\r\nDTSTAMP:20260101T000000Z\r\nDTSTART;VALUE=DATE:20260101\r\nEND:VEVENT\r\n"
+        );
+    }
+
+    function testExpandEventWithoutMasterWithCalendarPropertyNamedVeventShouldNotFail() {
+        // Issue #973: same as above for an object holding only an overridden occurrence
+        $this->expectEventsOfObjectWithVeventProperty(
+            "BEGIN:VEVENT\r\nUID:dup\r\nDTSTAMP:20260101T000000Z\r\nRECURRENCE-ID:20260101T100000Z\r\n"
+            . "DTSTART:20260101T100000Z\r\nDTEND:20260101T110000Z\r\nEND:VEVENT\r\n"
+        );
+    }
+
+    private function expectEventsOfObjectWithVeventProperty($vevent) {
+        set_error_handler(function ($no, $str, $file, $line) {
+            throw new \ErrorException($str, 0, $no, $file, $line); // as esn.php does
+        });
+        try {
+            $ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n" . $vevent
+                 . "VEVENT:x\r\nEND:VCALENDAR\r\n";
+            $this->caldavBackend->createCalendarObject($this->cal['id'], 'vevent-prop.ics', $ics);
+
+            $response = $this->expandEventRequest('vevent-prop.ics', '20260101T000000Z', '20260102T000000Z');
+
+            $this->assertEquals(200, $response->status);
+            $this->assertCount(1, $this->vEventsOfExpandResponse($response));
+        } finally {
+            restore_error_handler();
+        }
+    }
+
     function testExpandEventOfLongRunningSeriesShouldAnswerUnprocessableContent() {
         // Issue #699: more than 3500 daily occurrences between DTSTART and the window
         // exceed the expansion limit, which must be answered explicitly instead of a 500
@@ -3874,7 +3908,11 @@ END:VCALENDAR
         $jsonResponse = json_decode($response->getBodyAsString());
         $vcalendar = \Sabre\VObject\Reader::readJson(json_encode($jsonResponse->data));
 
-        return $vcalendar->select('VEVENT');
+        // Calendar-level properties named VEVENT are kept in the response but are not events (issue #973)
+        return array_values(array_filter(
+            $vcalendar->select('VEVENT'),
+            fn($child) => $child instanceof \Sabre\VObject\Component\VEvent
+        ));
     }
 
     private function addressBookSyncTokenRequest($syncToken) {

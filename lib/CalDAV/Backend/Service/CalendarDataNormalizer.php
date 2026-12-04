@@ -91,7 +91,7 @@ class CalendarDataNormalizer {
      * @return bool
      */
     private function isRecurring($vObject) {
-        $events = array_values($vObject->select('VEVENT'));
+        $events = Utils::eventComponents($vObject);
 
         return count($events) !== 1
             || isset($events[0]->RRULE)
@@ -167,7 +167,7 @@ class CalendarDataNormalizer {
         // An attendee calendar object may contain detached instances without a
         // recurring master. Include every stored VEVENT in the denormalized
         // range so MongoDB does not discard later instances before post-filtering.
-        foreach ($vObject->select('VEVENT') as $event) {
+        foreach (Utils::eventComponents($vObject) as $event) {
             $this->validateEventDates($event);
 
             list($start, $end) = $this->calculateEventWindow($event);

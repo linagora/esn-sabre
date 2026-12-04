@@ -627,9 +627,13 @@ class EventRealTimePluginTest extends \PHPUnit\Framework\TestCase {
         $plugin->initialize($this->server);
 
         $path = '/calendars/54b64eadf6d7d8e41d263e0f/calendar1/recreated.ics';
-        $this->request('PUT', $path, $this->ical, 201);
+        // With its DTSTAMP: one added on write takes the current second,
+        // and the two writes may not fall in the same one.
+        $ical = str_replace("SUMMARY:Hello\r\n", "SUMMARY:Hello\r\nDTSTAMP:20150101T000000Z\r\n", $this->ical);
+        $this->assertNotSame($this->ical, $ical);
+        $this->request('PUT', $path, $ical, 201);
         $this->request('DELETE', $path, null, 204);
-        $this->request('PUT', $path, $this->ical, 201);
+        $this->request('PUT', $path, $ical, 201);
 
         $created = array_values(array_filter($messages, fn($message) => $message['topic'] === 'calendar:event:created'));
         $this->assertCount(2, $created);

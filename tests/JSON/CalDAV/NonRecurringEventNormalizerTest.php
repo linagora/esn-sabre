@@ -51,6 +51,15 @@ class NonRecurringEventNormalizerTest extends TestCase {
                 'DTEND:20261110T110000Z',
                 'END:VEVENT',
             ])],
+            'calendar property named VEVENT (#973)' => [self::calendar([], [
+                'BEGIN:VEVENT',
+                'UID:utc',
+                'DTSTAMP:20261101T080000Z',
+                'DTSTART:20261110T100000Z',
+                'DTEND:20261110T110000Z',
+                'END:VEVENT',
+                'VEVENT:x',
+            ])],
             'floating event' => [self::calendar([], [
                 'BEGIN:VEVENT',
                 'UID:floating',

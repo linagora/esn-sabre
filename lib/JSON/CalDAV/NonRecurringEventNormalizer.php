@@ -134,11 +134,20 @@ class NonRecurringEventNormalizer {
             array_flip($propertyNames)
         );
 
+        // Removed by name, so that each name is filed again after the
+        // defaults, as in the VCALENDAR expand() builds; removeChildren()
+        // would keep the names in place. Removing a name also drops the
+        // components sharing it, like the event for a calendar-level property
+        // named VEVENT (issue #973): they are put back after the properties.
+        $components = array_values(array_filter(
+            $vObject->getComponents(),
+            fn($component) => in_array($component->name, $propertyNames, true)
+        ));
+
         unset($vObject->PRODID);
-        // Removed one by one: removing them by name would also drop the components
-        // sharing it, like the event for a calendar-level property named VEVENT (issue #973)
-        $vObject->removeChildren($properties);
+        array_walk($propertyNames, fn($name) => $vObject->remove($name));
         array_walk($missingDefaults, fn($value, $name) => $vObject->add($name, $value));
         array_walk($properties, fn($property) => $vObject->add($property));
+        array_walk($components, fn($component) => $vObject->add($component));
     }
 }

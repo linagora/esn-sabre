@@ -48,6 +48,7 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
 
         $timezones = new ExportedTimezones();
         $objects = [];
+        $deferred = [];
         foreach ($inputObjects as $key => $inputObject) {
             try {
                 $nodeComp = VObject\Reader::read($inputObject);
@@ -66,13 +67,25 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
                 ? $this->rawTimezones($inputObject, $components)
                 : [];
             $renamedTzids = $this->exportTimezones($nodeComp, $components, $raws, $timezones);
+            $undefinedTzids = $this->undefinedTzids($nodeComp, $components);
+            $first = count($objects);
             // Appended one by one: array_merge() would copy the growing list for every object.
-            foreach ($this->exportedObjects($components, $renamedTzids) as $object) {
+            // An object using a TZID it does not define is renamed once every
+            // definition is known: whether its TZID keeps its name depends on
+            // the definitions of the objects after it.
+            foreach ($this->exportedObjects($components, $undefinedTzids ? [] : $renamedTzids) as $object) {
                 $objects[] = $object;
+            }
+            if ($undefinedTzids) {
+                $deferred[] = [$first, count($objects), $renamedTzids, $undefinedTzids];
             }
 
             // Destroy circular references to PHP will GC the object.
             $nodeComp->destroy();
+        }
+
+        if ($deferred) {
+            $this->renameUndefinedTzids($objects, $deferred, $timezones);
         }
 
         foreach (array_merge($timezones->components(), $objects) as $component) {
@@ -179,6 +192,84 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
         ksort($definitions);
 
         return $definitions;
+    }
+
+    /**
+     * The TZIDs the objects of $components use without a VTIMEZONE of their
+     * own, with the zone the object reads each of them in.
+     *
+     * @param VObject\Component $object
+     * @param VObject\Component[] $components The components of $object
+     * @return array TZID => name of the zone, null when it cannot be told
+     */
+    private function undefinedTzids(VObject\Component $object, array $components) {
+        $defined = [];
+        $used = [];
+        foreach ($components as $component) {
+            if ($component->name === 'VTIMEZONE') {
+                $defined[(string) $component->TZID] = true;
+            } elseif (in_array($component->name, self::OBJECT_COMPONENTS, true)) {
+                $this->collectTzids($component, $used);
+            }
+        }
+
+        $undefined = [];
+        foreach (array_keys(array_diff_key($used, $defined)) as $tzid) {
+            $tzid = (string) $tzid;
+            $undefined[$tzid] = ExportedTimezones::zoneName($tzid, $object);
+        }
+
+        return $undefined;
+    }
+
+    /**
+     * @param VObject\Component $component
+     * @param array $tzids TZID => true, completed
+     * @return void
+     */
+    private function collectTzids(VObject\Component $component, array &$tzids) {
+        foreach ($component->children() as $child) {
+            if ($child instanceof VObject\Component) {
+                $this->collectTzids($child, $tzids);
+            } elseif (isset($child['TZID'])) {
+                $tzids[(string) $child['TZID']] = true;
+            }
+        }
+    }
+
+    /**
+     * Renames the TZID parameters of the objects that use a TZID they do not
+     * define, once every definition is exported.
+     *
+     * Such a TZID binds, in the export, to the definition another object
+     * gives it (linagora/esn-sabre#976): it keeps its name only when that
+     * resolves to the zone its own object reads it in, as when no object
+     * defines it. Otherwise it is exported under a TZID whose definition does.
+     *
+     * @param VObject\Component[] $objects The exported objects, renamed in place
+     * @param array $deferred [first index, end index, TZIDs renamed by their definition, undefined TZID => zone] of each object
+     * @param ExportedTimezones $timezones
+     * @return void
+     */
+    private function renameUndefinedTzids(array $objects, array $deferred, ExportedTimezones $timezones) {
+        foreach ($deferred as [, , , $undefinedTzids]) {
+            $timezones->reserve(array_keys($undefinedTzids));
+        }
+
+        foreach ($deferred as [$first, $end, $renamedTzids, $undefinedTzids]) {
+            foreach ($undefinedTzids as $tzid => $zone) {
+                $tzid = (string) $tzid;
+                $exportedTzid = $timezones->tzidFor($tzid, $zone);
+                if ($exportedTzid !== $tzid) {
+                    $renamedTzids[$tzid] = $exportedTzid;
+                }
+            }
+            if ($renamedTzids) {
+                for ($i = $first; $i < $end; $i++) {
+                    $this->renameTzidParameters($objects[$i], $renamedTzids);
+                }
+            }
+        }
     }
 
     /**

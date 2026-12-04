@@ -50,6 +50,21 @@ class ExportedTimezones {
     private $nextSuffix = [];
 
     /**
+     * Exported TZID => name of the zone its exported definition resolves to
+     * on its own, null when it cannot be told.
+     *
+     * @var array
+     */
+    private $exportedZones = [];
+
+    /**
+     * Zones a definition could not be generated for, as keys.
+     *
+     * @var array
+     */
+    private $ungenerated = [];
+
+    /**
      * @var VObject\Component[]
      */
     private $components = [];
@@ -119,6 +134,7 @@ class ExportedTimezones {
                 [$timezone, $exportedZone] = $generated;
             }
         }
+        $this->exportedZones[$exportedTzid] = $exportedZone;
 
         $this->components[] = $timezone;
         $this->definitions[$tzid][$serialized] = [$exportedTzid, $resolvedName];
@@ -128,6 +144,63 @@ class ExportedTimezones {
         if ($resolvedName !== null && $exportedZone === $resolvedName) {
             $this->byZone[$tzid][$resolvedName] ??= $exportedTzid;
         }
+        $this->usedTzids[$exportedTzid] = true;
+
+        return $exportedTzid;
+    }
+
+    /**
+     * Keeps $tzids from being given to a definition renamed from now on:
+     * objects use them without defining them.
+     *
+     * @param string[] $tzids
+     * @return void
+     */
+    public function reserve(array $tzids) {
+        foreach ($tzids as $tzid) {
+            $this->usedTzids[(string) $tzid] = true;
+        }
+    }
+
+    /**
+     * The TZID to export a TZID that its object uses without defining it
+     * under, so that it resolves to the zone its object reads it in.
+     *
+     * Without an exported definition, the TZID resolves in the export as in
+     * its object: it keeps its name. So does it when its exported definition
+     * resolves to that zone. Otherwise, a definition of $tzid exported under
+     * another TZID that does, else a definition generated from the zone.
+     *
+     * @param string $tzid
+     * @param string|null $zone The zone its object reads it in
+     * @return string
+     */
+    public function tzidFor($tzid, $zone) {
+        if ($zone === null || !array_key_exists($tzid, $this->exportedZones)
+            || $this->exportedZones[$tzid] === $zone) {
+            return $tzid;
+        }
+
+        $exportedTzid = $this->byZone[$tzid][$zone] ?? null;
+        if ($exportedTzid !== null && ($this->exportedZones[$exportedTzid] ?? null) === $zone) {
+            return $exportedTzid;
+        }
+
+        if (isset($this->ungenerated[$zone])) {
+            return $tzid;
+        }
+        $exportedTzid = $this->uniqueTzid($tzid);
+        $generated = self::generated($zone, $exportedTzid);
+        if ($generated === null) {
+            // Nothing better to give it: not tried again for every object.
+            $this->ungenerated[$zone] = true;
+
+            return $tzid;
+        }
+
+        $this->components[] = $generated[0];
+        $this->exportedZones[$exportedTzid] = $generated[1];
+        $this->byZone[$tzid][$zone] = $exportedTzid;
         $this->usedTzids[$exportedTzid] = true;
 
         return $exportedTzid;

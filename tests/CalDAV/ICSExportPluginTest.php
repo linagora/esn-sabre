@@ -404,4 +404,69 @@ class ICSExportPluginTest extends \PHPUnit\Framework\TestCase {
 
         $this->assertStringNotContainsString('X-LIC-LOCATION', $merged->serialize());
     }
+
+    private function calendarWithout($uid, $day, $tzid = 'Custom', array $extraLines = []) {
+        return $this->calendarOf($this->eventIn($uid, $day, $tzid, $extraLines));
+    }
+
+    /**
+     * linagora/esn-sabre#976
+     */
+    function testMergeDoesNotResolveAnUndefinedTzidThroughAnotherObject() {
+        $a = $this->calendarOf($this->customZone('-0500', 'Office'), $this->eventIn('office', '10', 'Office'));
+        $b = $this->calendarWithout('undefined', '11', 'Office', ['EXDATE;TZID=Office:20260112T100000']);
+
+        foreach ([['a.ics' => $a, 'b.ics' => $b], ['b.ics' => $b, 'a.ics' => $a]] as $objects) {
+            $merged = $this->assertMergedAsWhenSerialized($objects);
+
+            $starts = $this->utcStarts($merged);
+            $this->assertSame('20260110T150000', $starts['office']);
+            $this->assertSame('20260111T100000', $starts['undefined']);
+            $this->assertSame(['Office', 'Office-2'], $this->tzids($merged));
+            $this->assertStringContainsString("EXDATE;TZID=Office-2:20260112T100000\r\n", $merged->serialize());
+        }
+    }
+
+    function testMergeKeepsAnUndefinedTzidNoObjectDefines() {
+        $a = $this->calendarOf($this->customZone('-0500', 'Office'), $this->eventIn('office', '10', 'Office'));
+        $b = $this->calendarWithout('undefined', '11', 'Elsewhere');
+
+        $merged = $this->assertMergedAsWhenSerialized(['a.ics' => $a, 'b.ics' => $b]);
+
+        $this->assertSame(['Office'], $this->tzids($merged));
+        $this->assertStringContainsString("DTSTART;TZID=Elsewhere:20260111T100000\r\n", $merged->serialize());
+    }
+
+    function testMergeKeepsAnUndefinedTzidDefinedAlikeByAnotherObject() {
+        $paris = "BEGIN:VTIMEZONE\r\nTZID:Europe/Paris\r\n"
+            . "BEGIN:STANDARD\r\nDTSTART:19701025T030000\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\n"
+            . "TZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\n"
+            . "BEGIN:DAYLIGHT\r\nDTSTART:19700329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\n"
+            . "TZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n";
+        $a = $this->calendarOf($paris, $this->eventIn('a', '05', 'Europe/Paris'));
+        $b = $this->calendarWithout('b', '06', 'Europe/Paris');
+
+        $merged = $this->assertMergedAsWhenSerialized(['b.ics' => $b, 'a.ics' => $a]);
+
+        $this->assertSame(['Europe/Paris'], $this->tzids($merged));
+        $this->assertSame(['b' => '20260106T090000', 'a' => '20260105T090000'], $this->utcStarts($merged));
+    }
+
+    function testMergeExportsTheZoneOfAKnownUndefinedTzidContradictedByAnotherObject() {
+        $a = $this->calendarOf($this->customZone('+1000', 'Europe/Paris'), $this->eventIn('a', '05', 'Europe/Paris'));
+        $winter = $this->calendarWithout('winter', '06', 'Europe/Paris');
+        $summer = $this->calendarOf(str_replace('DTSTART;TZID=Europe/Paris:20260106T100000',
+            'DTSTART;TZID=Europe/Paris:20260706T100000', $this->eventIn('summer', '06', 'Europe/Paris')));
+
+        $merged = $this->assertMergedAsWhenSerialized(['a.ics' => $a, 'w.ics' => $winter, 's.ics' => $summer]);
+
+        $this->assertSame(['Europe/Paris', 'Europe/Paris-2'], $this->tzids($merged));
+        $this->assertSame(['a' => '20260105T000000', 'winter' => '20260106T090000', 'summer' => '20260706T080000'],
+            $this->utcStarts($merged));
+        $generated = $merged->select('VTIMEZONE')[1];
+        $this->assertSame('Europe/Paris', (string) $generated->{'X-LIC-LOCATION'});
+        // Its rules go on after the transitions it lists
+        $rules = array_map('strval', $generated->select('DAYLIGHT')[array_key_last($generated->select('DAYLIGHT'))]->select('RRULE'));
+        $this->assertSame(['FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU'], array_values($rules));
+    }
 }

@@ -3908,7 +3908,11 @@ END:VCALENDAR
         $jsonResponse = json_decode($response->getBodyAsString());
         $vcalendar = \Sabre\VObject\Reader::readJson(json_encode($jsonResponse->data));
 
-        return $vcalendar->select('VEVENT');
+        // Calendar-level properties named VEVENT are kept in the response but are not events (issue #973)
+        return array_values(array_filter(
+            $vcalendar->select('VEVENT'),
+            fn($child) => $child instanceof \Sabre\VObject\Component\VEvent
+        ));
     }
 
     private function addressBookSyncTokenRequest($syncToken) {

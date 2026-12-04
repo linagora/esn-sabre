@@ -592,7 +592,7 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
                 return null;
             }
 
-            return array_merge([ 'syncToken' => $currentToken ], $changes);
+            return $changes;
         }
 
         return [
@@ -610,33 +610,15 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
             'synctoken' => [ '$gte' => (int) $syncToken, '$lte' => (int) $currentToken ]
         ];
 
-        $options = [
-            'projection' => [ 'uri' => 1, 'operation' => 1 ],
-            'sort' => [ 'synctoken' => 1 ]
-        ];
+        return ChangeLog::readChangesSince(function ($pageLimit) use ($collection, $query) {
+            $options = [
+                'projection' => [ 'uri' => 1, 'operation' => 1, 'synctoken' => 1 ],
+                'sort' => [ 'synctoken' => 1 ]
+            ];
+            if ($pageLimit > 0) $options['limit'] = $pageLimit;
 
-        if ($limit > 0) $options['limit'] = $limit;
-
-        // Only the last change on a node is relevant: later rows overwrite earlier ones.
-        $lastOperationByUri = [];
-        foreach ($collection->find($query, $options) as $row) {
-            $lastOperationByUri[$row['uri']] = $row['operation'];
-        }
-
-        return $this->groupUrisByOperation($lastOperationByUri);
-    }
-
-    private function groupUrisByOperation(array $lastOperationByUri) {
-        $keyByOperation = [ 1 => 'added', 2 => 'modified', 3 => 'deleted' ];
-        $grouped = [ 'added' => [], 'modified' => [], 'deleted' => [] ];
-
-        foreach ($lastOperationByUri as $uri => $operation) {
-            if (isset($keyByOperation[$operation])) {
-                $grouped[$keyByOperation[$operation]][] = $uri;
-            }
-        }
-
-        return $grouped;
+            return $collection->find($query, $options);
+        }, $limit, $currentToken);
     }
 
     private function getAllCardUris($addressBookId) {

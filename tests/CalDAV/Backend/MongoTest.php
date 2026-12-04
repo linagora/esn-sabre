@@ -217,6 +217,24 @@ class MongoTest extends AbstractDatabaseTestBase {
         );
     }
 
+    function testLimitedSyncPagesConvergeOnEveryChange() {
+        $backend = $this->getBackend();
+        $calendarId = $backend->createCalendar('principals/users/alice', 'calendar', []);
+        $this->writeEvents($backend, $calendarId, ['e1.ics', 'e2.ics', 'e3.ics']);
+        $backend->deleteCalendarObject($calendarId, 'e2.ics');
+
+        $first = $backend->getChangesForCalendar($calendarId, 1, 1, 2);
+        $this->assertEquals(
+            ['syncToken' => 3, 'result_truncated' => true, 'added' => ['e1.ics', 'e2.ics'], 'modified' => [], 'deleted' => []],
+            $first
+        );
+
+        $this->assertEquals(
+            ['syncToken' => 5, 'added' => ['e3.ics'], 'modified' => [], 'deleted' => ['e2.ics']],
+            $backend->getChangesForCalendar($calendarId, $first['syncToken'], 1, 2)
+        );
+    }
+
     function testSyncTokenStaysValidWithoutPrunedSyncToken() {
         $backend = $this->getBackend();
         $calendarId = $backend->createCalendar('principals/users/alice', 'calendar', []);

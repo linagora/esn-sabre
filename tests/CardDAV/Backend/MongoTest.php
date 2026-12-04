@@ -135,6 +135,29 @@ class MongoTest extends AbstractDatabaseTestBase {
         );
     }
 
+    function testLimitedSyncPagesConvergeOnEveryChange() {
+        $this->writeCards(['c1.vcf', 'c2.vcf', 'c3.vcf']);
+        $this->backend->deleteCard($this->bookId, 'c1.vcf');
+        $this->backend->createCard($this->bookId, 'c4.vcf', $this->dummyCard);
+
+        $first = $this->backend->getChangesForAddressBook($this->bookId, 1, 1, 2);
+        $this->assertEquals(
+            ['syncToken' => 3, 'result_truncated' => true, 'added' => ['c1.vcf', 'c2.vcf'], 'modified' => [], 'deleted' => []],
+            $first
+        );
+
+        $second = $this->backend->getChangesForAddressBook($this->bookId, $first['syncToken'], 1, 2);
+        $this->assertEquals(
+            ['syncToken' => 5, 'result_truncated' => true, 'added' => ['c3.vcf'], 'modified' => [], 'deleted' => ['c1.vcf']],
+            $second
+        );
+
+        $this->assertEquals(
+            ['syncToken' => 6, 'added' => ['c4.vcf'], 'modified' => [], 'deleted' => []],
+            $this->backend->getChangesForAddressBook($this->bookId, $second['syncToken'], 1, 2)
+        );
+    }
+
     function testDeleteAddressBookDeletesItsChanges() {
         $this->writeCards(['c1.vcf']);
 

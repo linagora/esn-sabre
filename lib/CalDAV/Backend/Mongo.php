@@ -251,7 +251,7 @@ class Mongo extends \Sabre\CalDAV\Backend\AbstractBackend implements
                 return null;
             }
 
-            return array_merge(['syncToken' => $currentToken], $changes);
+            return $changes;
         }
 
         return [
@@ -262,48 +262,12 @@ class Mongo extends \Sabre\CalDAV\Backend\AbstractBackend implements
         ];
     }
 
-    /**
-     * Get changes since a specific sync token
-     *
-     * @param string $calendarId
-     * @param int $syncToken
-     * @param int $currentToken
-     * @param int|null $limit
-     * @return array ['added' => [], 'modified' => [], 'deleted' => []]
-     */
     private function getChangesSince($calendarId, $syncToken, $currentToken, $limit) {
-        $res = $this->calendarChangeDAO->findChangesBySyncToken($calendarId, $syncToken, $currentToken, $limit);
-
-        // Fetching all changes
-        $changes = [];
-
-        // This loop ensures that any duplicates are overwritten, only the
-        // last change on a node is relevant.
-        foreach ($res as $row) {
-            $changes[$row['uri']] = $row['operation'];
-        }
-
-        $result = [
-            'added' => [],
-            'modified' => [],
-            'deleted' => []
-        ];
-
-        foreach($changes as $uri => $operation) {
-            switch($operation) {
-                case 1 :
-                    $result['added'][] = $uri;
-                    break;
-                case 2 :
-                    $result['modified'][] = $uri;
-                    break;
-                case 3 :
-                    $result['deleted'][] = $uri;
-                    break;
-            }
-        }
-
-        return $result;
+        return ChangeLog::readChangesSince(
+            fn($pageLimit) => $this->calendarChangeDAO->findChangesBySyncToken($calendarId, $syncToken, $currentToken, $pageLimit),
+            $limit,
+            $currentToken
+        );
     }
 
     function getSubscriptionsForUser($principalUri) {

@@ -28,7 +28,8 @@ try {
     }
     $db = $client->{$dbName};
 
-    $schedulingObjectTTLInDays = $dbConfig['schedulingObjectTTLInDays'] ?? 7;
+    // Keep the legacy TTL unless explicitly configured, avoiding an implicit collMod on upgrade.
+    $schedulingObjectTTLInDays = $dbConfig['schedulingObjectTTLInDays'] ?? 56;
     (new \ESN\CalDAV\Backend\Mongo($db, $schedulingObjectTTLInDays))->ensureIndexes();
     $carddavBackend = new \ESN\CardDAV\Backend\Mongo($db);
     $carddavBackend->ensureIndexes();

@@ -88,7 +88,7 @@ iTIP scheduling inbox objects (meeting invitations in transit).
 Key fields: `principaluri`, `uri`, `dateCreated`.
 
 **Class:** `CalDAV\Backend\DAO\SchedulingObjectDAO`  
-**Indexes:** `{ principaluri, uri }`, TTL index on `{ dateCreated }` if `schedulingObjectTTLInDays` > 0 (`database.schedulingObjectTTLInDays` in `config.json`, default `7` days)
+**Indexes:** `{ principaluri, uri }`, TTL index on `{ dateCreated }` if `schedulingObjectTTLInDays` > 0 (`database.schedulingObjectTTLInDays` in `config.json`, default `56` days)
 
 Nothing in Twake Calendar reads the scheduling inbox: the iTIP delivery already applied the change to the attendee
 calendar, the items are only kept for the RFC 6638 clients (Thunderbird, DAVx5...) that process it, and those sync far

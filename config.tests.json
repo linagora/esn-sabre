@@ -29,7 +29,7 @@
         "serverSelectionTimeoutMS": 30000
       }
     },
-    "schedulingObjectTTLInDays": 7,
+    "schedulingObjectTTLInDays": 56,
     "calendarChangesRetentionInDays": 90,
     "addressBookChangesRetentionInDays": 90
   },

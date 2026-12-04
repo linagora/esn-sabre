@@ -35,7 +35,10 @@ class Version0002RecomputePrivateOverrideClassification implements Migration
         $cursor = $objects->find([
             'classification' => ['$nin' => ['PRIVATE', 'CONFIDENTIAL']],
             // Narrow the parse to candidates; the normalizer decides.
-            'calendardata' => new Regex('^CLASS[^:\r\n]*:[ \t]*(PRIVATE|CONFIDENTIAL)', 'im'),
+            '$and' => [
+                ['calendardata' => new Regex(self::unfolded('CLASS'), 'i')],
+                ['calendardata' => new Regex(self::unfolded('PRIVATE') . '|' . self::unfolded('CONFIDENTIAL'), 'i')],
+            ],
         ], [
             'projection' => ['_id' => 1, 'calendardata' => 1, 'classification' => 1],
             'sort' => ['_id' => 1],
@@ -80,6 +83,16 @@ class Version0002RecomputePrivateOverrideClassification implements Migration
             'calendar_objects_skipped' => $skipped,
             'elapsed_seconds' => round(microtime(true) - $started, 3),
         ]);
+    }
+
+    /**
+     * A pattern matching $word even when a line fold splits it. The pre-selection must not be narrower than the
+     * parser: a CLASS line can be folded anywhere, carry a group prefix (grp.CLASS) or quoted parameters holding a
+     * colon, and the parser still reads its value. So it only asks for the words, wherever they are.
+     */
+    private static function unfolded(string $word): string
+    {
+        return implode('(?:(?:\r\n|\r|\n)[ \t])*', str_split($word));
     }
 
     private function writeBatch(\MongoDB\Collection $objects, array $operations, int $batch): int

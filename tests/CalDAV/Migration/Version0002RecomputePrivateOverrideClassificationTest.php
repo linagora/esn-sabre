@@ -7,6 +7,7 @@ use MongoDB\Client;
 use MongoDB\Database;
 use Monolog\Handler\TestHandler;
 use Monolog\Logger;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class Version0002RecomputePrivateOverrideClassificationTest extends TestCase
@@ -28,13 +29,14 @@ class Version0002RecomputePrivateOverrideClassificationTest extends TestCase
         $this->database->drop();
     }
 
-    private function series(string $masterClass, string $overrideClass): string
+    private function series(string $masterClass, string $overrideClass, ?string $overrideClassLine = null): string
     {
+        $overrideClassLine ??= "CLASS:$overrideClass";
         return "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n"
             . "BEGIN:VEVENT\r\nUID:s\r\nDTSTAMP:20260101T000000Z\r\nDTSTART:20260101T090000Z\r\n"
             . "RRULE:FREQ=WEEKLY;COUNT=3\r\nCLASS:$masterClass\r\nEND:VEVENT\r\n"
             . "BEGIN:VEVENT\r\nUID:s\r\nDTSTAMP:20260101T000000Z\r\nRECURRENCE-ID:20260108T090000Z\r\n"
-            . "DTSTART:20260108T090000Z\r\nCLASS:$overrideClass\r\nSUMMARY:Doctor\r\nEND:VEVENT\r\n"
+            . "DTSTART:20260108T090000Z\r\n$overrideClassLine\r\nSUMMARY:Doctor\r\nEND:VEVENT\r\n"
             . "END:VCALENDAR\r\n";
     }
 
@@ -57,7 +59,7 @@ class Version0002RecomputePrivateOverrideClassificationTest extends TestCase
         $this->assertSame('PRIVATE', $classification(4));
         $this->assertNull($classification(5));
         $this->assertSame('e1', $this->database->calendarobjects->findOne(['_id' => 1])['etag']);
-        $this->assertSame(7, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
+        $this->assertSame(8, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
         $this->assertTrue($this->logs->hasWarningThatContains('Skipping calendar object'));
         $this->assertFalse($this->logs->hasErrorRecords());
     }
@@ -74,8 +76,44 @@ class Version0002RecomputePrivateOverrideClassificationTest extends TestCase
         (new MigrationRunner($this->database, $this->logger))->run();
 
         $this->assertSame('PRIVATE', $this->database->calendarobjects->findOne(['_id' => 1])['classification']);
-        $this->assertSame(7, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
+        $this->assertSame(8, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
         $this->assertTrue($this->logs->hasInfoThatContains('Database migration starting'));
         $this->assertFalse($this->logs->hasErrorRecords());
+    }
+
+    public static function privateClassLinesTheParserReads(): array
+    {
+        return [
+            'value folded' => ["CLASS:PRIV\r\n ATE", 'PRIVATE'],
+            'name folded' => ["CL\r\n\tASS:CONFIDENTIAL", 'CONFIDENTIAL'],
+            'folded before the colon' => ["CLASS\r\n :PRIVATE", 'PRIVATE'],
+            'group prefix' => ['grp.CLASS:PRIVATE', 'PRIVATE'],
+            'quoted parameter holding a colon' => ['CLASS;X-P="a:b":PRIVATE', 'PRIVATE'],
+        ];
+    }
+
+    #[DataProvider('privateClassLinesTheParserReads')]
+    public function testPrivateOverrideIsFoundWhateverTheShapeOfItsClassLine(string $classLine, string $expected): void
+    {
+        $this->database->calendarobjects->insertOne(
+            ['_id' => 1, 'calendardata' => $this->series('PUBLIC', '', $classLine), 'classification' => 'PUBLIC', 'etag' => 'e1']
+        );
+
+        (new MigrationRunner($this->database, $this->logger))->run();
+
+        $this->assertSame($expected, $this->database->calendarobjects->findOne(['_id' => 1])['classification']);
+    }
+
+    public function testLooseClassLineLeftPublicByVersion5IsRepairedByVersion8(): void
+    {
+        $this->database->db_version->insertOne(['_id' => 'schema', 'version' => 7]);
+        $this->database->calendarobjects->insertOne(
+            ['_id' => 1, 'calendardata' => $this->series('PUBLIC', '', 'grp.CLASS:PRIVATE'), 'classification' => 'PUBLIC', 'etag' => 'e1']
+        );
+
+        (new MigrationRunner($this->database, $this->logger))->run();
+
+        $this->assertSame('PRIVATE', $this->database->calendarobjects->findOne(['_id' => 1])['classification']);
+        $this->assertSame(8, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
     }
 }

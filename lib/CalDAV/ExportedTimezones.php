@@ -55,6 +55,13 @@ class ExportedTimezones {
     private $components = [];
 
     /**
+     * The first year and the year after the last of the transitions a
+     * generated definition is built from.
+     */
+    const GENERATED_FROM = 1970;
+    const GENERATED_UNTIL = 2100;
+
+    /**
      * Adds $vtimezone, read in its own object, unless the same zone is already exported.
      *
      * $raw is trusted as is: a text already seen gives the TZID recorded for
@@ -103,18 +110,217 @@ class ExportedTimezones {
         if ($exportedTzid !== $tzid) {
             $timezone->TZID = $exportedTzid;
         }
+        $exportedZone = self::keepZone($timezone, $resolvedName);
+        if ($resolvedName !== null && $exportedZone !== $resolvedName) {
+            // Its rules are not those of its zone, and X-LIC-LOCATION does
+            // not name it: export the zone itself.
+            $generated = self::generated($resolvedName, $exportedTzid);
+            if ($generated !== null) {
+                [$timezone, $exportedZone] = $generated;
+            }
+        }
 
         $this->components[] = $timezone;
         $this->definitions[$tzid][$serialized] = [$exportedTzid, $resolvedName];
         if ($raw !== null) {
             $this->byRaw[$raw] = $exportedTzid;
         }
-        if ($resolvedName !== null) {
+        if ($resolvedName !== null && $exportedZone === $resolvedName) {
             $this->byZone[$tzid][$resolvedName] ??= $exportedTzid;
         }
         $this->usedTzids[$exportedTzid] = true;
 
         return $exportedTzid;
+    }
+
+    /**
+     * A definition of $zone generated under $tzid, if it resolves to $zone on its own.
+     *
+     * @param string $zone
+     * @param string $tzid
+     * @return array|null [VTIMEZONE, $zone]
+     */
+    private static function generated($zone, $tzid) {
+        try {
+            $timezone = self::generate($zone);
+        } catch (\Exception $e) {
+            return null;
+        }
+        $timezone->TZID = $tzid;
+        if (self::keepZone($timezone, $zone) !== $zone) {
+            return null;
+        }
+
+        return [$timezone, $zone];
+    }
+
+    /**
+     * A VTIMEZONE of $zone: its transitions from GENERATED_FROM to
+     * GENERATED_UNTIL, and X-LIC-LOCATION naming it. The yearly rule each
+     * kind of transition follows at the end of that range, if any, is
+     * written as an RRULE from the first transition it gives, in place of
+     * the transitions it gives: the definition stays short, and a client
+     * reading the rules keeps the zone's offsets after GENERATED_UNTIL.
+     *
+     * @param string $zone
+     * @return VObject\Component\VTimeZone
+     */
+    private static function generate($zone) {
+        $timezone = new \DateTimeZone($zone);
+        $calendar = new VObject\Component\VCalendar();
+        $vtimezone = $calendar->createComponent('VTIMEZONE');
+        $vtimezone->TZID = $zone;
+        $vtimezone->{'X-LIC-LOCATION'} = $zone;
+
+        $begin = gmmktime(0, 0, 0, 1, 1, self::GENERATED_FROM);
+        $until = gmmktime(0, 0, 0, 1, 1, self::GENERATED_UNTIL);
+        $onsets = [];
+        $previous = null;
+        foreach ($timezone->getTransitions($begin, $until) ?: [] as $transition) {
+            $onsets[] = [
+                'ts' => max($transition['ts'], $begin),
+                'from' => $previous === null ? $transition['offset'] : $previous['offset'],
+                'to' => $transition['offset'],
+                'dst' => (bool) $transition['isdst'],
+                'abbr' => $transition['abbr'] ?? '',
+            ];
+            $previous = $transition;
+        }
+        if (!$onsets) {
+            $offset = $timezone->getOffset(new \DateTime('@' . $begin));
+            $onsets[] = ['ts' => $begin, 'from' => $offset, 'to' => $offset, 'dst' => false, 'abbr' => ''];
+        }
+
+        // Index of the first onset of a yearly rule => its RRULE; the onsets it gives after that one.
+        $rules = [];
+        $covered = [];
+        foreach ([true, false] as $dst) {
+            $indexes = [];
+            foreach ($onsets as $index => $onset) {
+                // The first onset is the state at $begin, not a transition.
+                if ($index > 0 && $onset['dst'] === $dst) {
+                    $indexes[] = $index;
+                }
+            }
+            $rule = self::yearlyRule($onsets, $indexes, $until);
+            if ($rule !== null) {
+                [$run, $rrule] = $rule;
+                $rules[$run[0]] = $rrule;
+                foreach (array_slice($run, 1) as $index) {
+                    $covered[$index] = true;
+                }
+            }
+        }
+
+        foreach ($onsets as $index => $onset) {
+            if (isset($covered[$index])) {
+                continue;
+            }
+            $observance = $calendar->createComponent($onset['dst'] ? 'DAYLIGHT' : 'STANDARD');
+            $observance->DTSTART = gmdate('Ymd\THis', $onset['ts'] + $onset['from']);
+            if (isset($rules[$index])) {
+                $observance->RRULE = $rules[$index];
+            }
+            $observance->TZOFFSETFROM = self::offset($onset['from']);
+            $observance->TZOFFSETTO = self::offset($onset['to']);
+            if ($onset['abbr'] !== '') {
+                $observance->TZNAME = $onset['abbr'];
+            }
+            $vtimezone->add($observance);
+        }
+
+        return $vtimezone;
+    }
+
+    /**
+     * The yearly rule the last onsets of $indexes follow, when the zone
+     * still follows it at the end of the range: the onsets, one a year up to
+     * the last, on the same weekday of the same month, within the same seven
+     * days of the month, at the same local time, with the same offsets.
+     *
+     * @param array $onsets
+     * @param int[] $indexes The indexes in $onsets of one kind of onset, in order
+     * @param int $until
+     * @return array|null [indexes of the onsets it gives, RRULE]
+     */
+    private static function yearlyRule(array $onsets, array $indexes, $until) {
+        if (!$indexes) {
+            return null;
+        }
+        $lastIndex = end($indexes);
+        $last = self::localParts($onsets[$lastIndex]);
+        // Still followed: the last onset is in the last year of the range.
+        if ($last['year'] < (int) gmdate('Y', $until) - 1) {
+            return null;
+        }
+
+        $run = [];
+        $year = $last['year'];
+        $first = $last['day'];
+        $latest = $last['day'];
+        for ($k = count($indexes) - 1; $k >= 0; $k--) {
+            $onset = $onsets[$indexes[$k]];
+            $parts = self::localParts($onset);
+            if ($parts['year'] !== $year || $parts['month'] !== $last['month']
+                || $parts['weekday'] !== $last['weekday'] || $parts['time'] !== $last['time']
+                || $onset['from'] !== $onsets[$lastIndex]['from'] || $onset['to'] !== $onsets[$lastIndex]['to']
+                || max($latest, $parts['day']) - min($first, $parts['day']) > 6) {
+                break;
+            }
+            $first = min($first, $parts['day']);
+            $latest = max($latest, $parts['day']);
+            array_unshift($run, $indexes[$k]);
+            $year--;
+        }
+        if (count($run) < 2) {
+            return null;
+        }
+
+        // The seven days the weekday falls in: from $latest - 6 to $first.
+        $weekday = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'][$last['weekday'] - 1];
+        $rule = 'FREQ=YEARLY;BYMONTH=' . $last['month'] . ';BYDAY=';
+        if ($last['month'] !== 2 && $last['days'] - 6 >= $latest - 6 && $last['days'] - 6 <= $first) {
+            $rule .= '-1' . $weekday;
+        } else {
+            $start = $latest - 6;
+            $nth = intdiv($start + 5, 7) * 7 + 1;
+            if ($nth <= $first && $nth + 6 <= 28) {
+                $rule .= (intdiv($nth - 1, 7) + 1) . $weekday;
+            } else {
+                $rule .= $weekday . ';BYMONTHDAY=' . implode(',', range($start, $start + 6));
+            }
+        }
+
+        return [$run, $rule];
+    }
+
+    /**
+     * @param array $onset
+     * @return array The local date and time of the onset, before it
+     */
+    private static function localParts(array $onset) {
+        $local = $onset['ts'] + $onset['from'];
+
+        return [
+            'year' => (int) gmdate('Y', $local),
+            'month' => (int) gmdate('n', $local),
+            'day' => (int) gmdate('j', $local),
+            'days' => (int) gmdate('t', $local),
+            'weekday' => (int) gmdate('N', $local),
+            'time' => gmdate('His', $local),
+        ];
+    }
+
+    /**
+     * @param int $seconds
+     * @return string The UTC offset as in TZOFFSETFROM: +HHMM, or +HHMMSS
+     */
+    private static function offset($seconds) {
+        $sign = $seconds < 0 ? '-' : '+';
+        $seconds = abs($seconds);
+        $text = sprintf('%s%02d%02d', $sign, intdiv($seconds, 3600), intdiv($seconds % 3600, 60));
+
+        return $seconds % 60 === 0 ? $text : $text . sprintf('%02d', $seconds % 60);
     }
 
     /**
@@ -163,6 +369,45 @@ class ExportedTimezones {
         $this->nextSuffix[$tzid] = $suffix + 1;
 
         return $tzid . '-' . $suffix;
+    }
+
+    /**
+     * Makes the exported copy of a definition resolve to the zone its object
+     * read it in, when it does not on its own.
+     *
+     * vobject prefers a known TZID to the rules of its VTIMEZONE, so an
+     * incomplete definition named Asia/Tokyo resolves to Asia/Tokyo through
+     * its name alone: renamed Asia/Tokyo-2, it no longer resolves
+     * (linagora/esn-sabre#975). X-LIC-LOCATION gives the zone back to
+     * vobject, which reads it first, and to the clients that read it.
+     *
+     * @param VObject\Component $timezone The exported copy
+     * @param string|null $resolvedName The zone its object reads it in
+     * @return string|null The zone the copy resolves to on its own
+     */
+    private static function keepZone(VObject\Component $timezone, $resolvedName) {
+        $standalone = self::standaloneZoneName($timezone);
+        if ($resolvedName === null || $standalone === $resolvedName) {
+            return $standalone;
+        }
+
+        $locations = [];
+        foreach ($timezone->select('X-LIC-LOCATION') as $location) {
+            $locations[] = $location;
+        }
+        $timezone->{'X-LIC-LOCATION'} = $resolvedName;
+        $located = self::standaloneZoneName($timezone);
+        if ($located === $resolvedName) {
+            return $located;
+        }
+
+        // Not a name vobject knows: leave the definition as it was.
+        unset($timezone->{'X-LIC-LOCATION'});
+        foreach ($locations as $location) {
+            $timezone->add($location);
+        }
+
+        return $standalone;
     }
 
     /**

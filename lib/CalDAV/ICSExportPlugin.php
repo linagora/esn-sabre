@@ -14,6 +14,9 @@ use Sabre\VObject;
  *   object are exported at the wrong time (linagora/sabre-vobject#173). The
  *   second definition is exported under a TZID of its own, which the TZID
  *   parameters of its object are rewritten to.
+ * - An object defining one TZID several times exports the definition it
+ *   reads that TZID with, which is not always its first one
+ *   (linagora/esn-sabre#974).
  */
 class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
 
@@ -65,7 +68,7 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
             $raws = $nodeComp instanceof VObject\Component\VCalendar
                 ? $this->rawTimezones($inputObject, $components)
                 : [];
-            $renamedTzids = $this->exportTimezones($components, $raws, $timezones);
+            $renamedTzids = $this->exportTimezones($nodeComp, $components, $raws, $timezones);
             // Appended one by one: array_merge() would copy the growing list for every object.
             foreach ($this->exportedObjects($components, $renamedTzids) as $object) {
                 $objects[] = $object;
@@ -119,14 +122,15 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
     /**
      * Adds the time zones of one object to the export.
      *
+     * @param VObject\Component $object The object
      * @param VObject\Component[] $components The components of the object
      * @param string[] $raws The text of each VTIMEZONE, see rawTimezones()
      * @param ExportedTimezones $timezones
      * @return array TZID in the object => TZID it is exported under, when they differ
      */
-    private function exportTimezones(array $components, array $raws, ExportedTimezones $timezones) {
+    private function exportTimezones(VObject\Component $object, array $components, array $raws, ExportedTimezones $timezones) {
         $renamedTzids = [];
-        foreach ($this->firstDefinitions($components) as $index => $vtimezone) {
+        foreach ($this->readDefinitions($object, $components) as $index => $vtimezone) {
             $tzid = (string) $vtimezone->TZID;
             $exportedTzid = $timezones->add($vtimezone, $raws[$index] ?? null);
             if ($exportedTzid !== $tzid) {
@@ -138,28 +142,98 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
     }
 
     /**
-     * The first VTIMEZONE of each TZID: the object itself reads its TZID with it.
+     * One VTIMEZONE per TZID: the one the object reads its TZID with.
      *
-     * @param VObject\Component[] $components
+     * @param VObject\Component $object
+     * @param VObject\Component[] $components The components of $object
      * @return VObject\Component[] Index of the VTIMEZONE among the VTIMEZONEs of $components => VTIMEZONE
      */
-    private function firstDefinitions(array $components) {
+    private function readDefinitions(VObject\Component $object, array $components) {
         $definitions = [];
-        $tzids = [];
-        $index = 0;
-        foreach ($components as $component) {
-            if ($component->name !== 'VTIMEZONE') {
-                continue;
-            }
-            $tzid = (string) $component->TZID;
-            if (!isset($tzids[$tzid])) {
-                $tzids[$tzid] = true;
-                $definitions[$index] = $component;
-            }
-            $index++;
+        foreach ($this->definitionsByTzid($components) as $tzid => $vtimezones) {
+            $index = count($vtimezones) === 1
+                ? array_key_first($vtimezones)
+                : $this->readDefinitionIndex($object, $tzid, $vtimezones);
+            $definitions[$index] = $vtimezones[$index];
         }
 
         return $definitions;
+    }
+
+    /**
+     * The VTIMEZONEs of $components, grouped by TZID, in document order.
+     *
+     * @param VObject\Component[] $components
+     * @return array TZID => [index of the VTIMEZONE among the VTIMEZONEs of $components => VTIMEZONE]
+     */
+    private function definitionsByTzid(array $components) {
+        $vtimezones = array_values(array_filter($components, function ($component) {
+            return $component->name === 'VTIMEZONE';
+        }));
+
+        $byTzid = [];
+        foreach ($vtimezones as $index => $vtimezone) {
+            $byTzid[(string) $vtimezone->TZID][$index] = $vtimezone;
+        }
+
+        return $byTzid;
+    }
+
+    /**
+     * Among several definitions of $tzid in one object, the index of the one
+     * the object reads $tzid with.
+     *
+     * vobject does not read a repeated TZID with its first definition: it
+     * tries each of them in turn and takes the first one it resolves. The
+     * definition exported is thus the first one that, on its own, resolves
+     * to the zone the object reads $tzid with. When none does, the first one.
+     *
+     * @param VObject\Component $object
+     * @param string $tzid
+     * @param VObject\Component[] $vtimezones Index => VTIMEZONE, the definitions of $tzid in $object
+     * @return int
+     */
+    private function readDefinitionIndex(VObject\Component $object, $tzid, array $vtimezones) {
+        $first = array_key_first($vtimezones);
+        $readZone = self::zoneName($tzid, $object, false);
+        if ($readZone === null) {
+            return $first;
+        }
+
+        $matching = array_filter($vtimezones, function ($vtimezone) use ($tzid, $readZone) {
+            return self::zoneName($tzid, self::calendarOf($vtimezone), true) === $readZone;
+        });
+
+        return array_key_first($matching) ?? $first;
+    }
+
+    /**
+     * A calendar holding only a copy of $vtimezone.
+     *
+     * @param VObject\Component $vtimezone
+     * @return VObject\Component\VCalendar
+     */
+    private static function calendarOf(VObject\Component $vtimezone) {
+        $calendar = new VObject\Component\VCalendar();
+        $calendar->add(clone $vtimezone);
+
+        return $calendar;
+    }
+
+    /**
+     * The name of the zone $calendar reads $tzid with, null when it cannot be told.
+     *
+     * @param string $tzid
+     * @param VObject\Component $calendar
+     * @param bool $failIfUncertain
+     * @return string|null
+     */
+    private static function zoneName($tzid, VObject\Component $calendar, $failIfUncertain) {
+        try {
+            return VObject\TimeZoneUtil::getTimeZone($tzid, $calendar, $failIfUncertain)->getName();
+        } catch (\Exception $e) {
+            return null;
+        }
     }
 
     /**

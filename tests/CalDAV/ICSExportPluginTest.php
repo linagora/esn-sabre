@@ -345,4 +345,51 @@ class ICSExportPluginTest extends \PHPUnit\Framework\TestCase {
 
         $this->assertSame(['Custom', 'Custom-2'], $this->tzids($merged));
     }
+
+    private function readStart($ics, $uid) {
+        foreach (\Sabre\VObject\Reader::read($ics)->select('VEVENT') as $vevent) {
+            if ((string) $vevent->UID === $uid) {
+                return $vevent->DTSTART->getDateTime()->setTimezone(new \DateTimeZone('UTC'))->format('Ymd\THis');
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * linagora/esn-sabre#974
+     */
+    function testMergeExportsTheDefinitionTheObjectIsReadWith() {
+        $unresolvable = "BEGIN:VTIMEZONE\r\nTZID:Custom\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\n"
+            . "TZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n";
+        $a = $this->calendarOf($unresolvable, $this->customZone('+0200'), $this->eventIn('a', '12'));
+
+        $merged = $this->assertMergedAsWhenSerialized(['a.ics' => $a]);
+
+        $this->assertSame(['Custom'], $this->tzids($merged));
+        $this->assertSame('20260112T080000', $this->readStart($a, 'a'));
+        $this->assertSame(['a' => '20260112T080000'], $this->utcStarts($merged));
+    }
+
+    function testMergeKeepsTheFirstOfRepeatedDefinitionsThatAllResolve() {
+        $a = $this->calendarOf($this->customZone('+1000'), $this->customZone('-0300'), $this->eventIn('a', '05'));
+
+        $merged = $this->assertMergedAsWhenSerialized(['a.ics' => $a]);
+
+        $this->assertSame(['Custom'], $this->tzids($merged));
+        $this->assertSame(['a' => $this->readStart($a, 'a')], $this->utcStarts($merged));
+        $this->assertSame(['a' => '20260105T000000'], $this->utcStarts($merged));
+    }
+
+    function testMergeOfAnObjectRepeatingATzidAlongAnotherObject() {
+        $unresolvable = "BEGIN:VTIMEZONE\r\nTZID:Custom\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\n"
+            . "TZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n";
+        $a = $this->calendarOf($this->customZone('+1000'), $this->eventIn('a', '05'));
+        $b = $this->calendarOf($unresolvable, $this->customZone('-0300'), $this->eventIn('b', '06'));
+
+        $merged = $this->assertMergedAsWhenSerialized(['a.ics' => $a, 'b.ics' => $b]);
+
+        $this->assertSame(['Custom', 'Custom-2'], $this->tzids($merged));
+        $this->assertSame(['a' => '20260105T000000', 'b' => '20260106T130000'], $this->utcStarts($merged));
+    }
 }

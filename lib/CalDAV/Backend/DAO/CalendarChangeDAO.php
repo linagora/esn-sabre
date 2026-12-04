@@ -14,7 +14,8 @@ class CalendarChangeDAO extends BaseDAO {
     public function findChangesBySyncToken($calendarId, $syncToken, $currentToken, $limit = null) {
         $projection = [
             'uri' => 1,
-            'operation' => 1
+            'operation' => 1,
+            'synctoken' => 1
         ];
 
         $query = [

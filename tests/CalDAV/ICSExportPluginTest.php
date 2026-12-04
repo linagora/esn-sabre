@@ -372,4 +372,36 @@ class ICSExportPluginTest extends \PHPUnit\Framework\TestCase {
         $this->assertStringContainsString('TZOFFSETTO:+0100', $merged->VTIMEZONE->serialize());
         $this->assertSame(['b' => '20260112T100000'], $this->utcStarts($merged));
     }
+
+    /**
+     * linagora/esn-sabre#975
+     */
+    function testMergeKeepsTheZoneOfARenamedDefinitionResolvedByItsName() {
+        $incomplete = "BEGIN:VTIMEZONE\r\nTZID:Asia/Tokyo\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\n"
+            . "TZOFFSETTO:+0900\r\nTZNAME:JST\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n";
+        $own = "BEGIN:VTIMEZONE\r\nTZID:Asia/Tokyo\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\n"
+            . "TZOFFSETFROM:+0900\r\nTZOFFSETTO:+0800\r\nTZNAME:JST\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n";
+        $a = $this->calendarOf($own, $this->eventIn('t1', '05', 'Asia/Tokyo'));
+        $b = $this->calendarOf($incomplete, $this->eventIn('t2', '06', 'Asia/Tokyo'));
+        $expected = ['t1' => $this->utcStarts(\Sabre\VObject\Reader::read($a))['t1'],
+            't2' => $this->utcStarts(\Sabre\VObject\Reader::read($b))['t2']];
+
+        foreach ([['a.ics' => $a, 'b.ics' => $b], ['b.ics' => $b, 'a.ics' => $a]] as $objects) {
+            $merged = $this->assertMergedAsWhenSerialized($objects);
+
+            $this->assertSame(['Asia/Tokyo', 'Asia/Tokyo-2'], $this->tzids($merged));
+            $starts = $this->utcStarts($merged);
+            ksort($starts);
+            $this->assertSame($expected, $starts);
+        }
+    }
+
+    function testMergeDoesNotAddALocationToADefinitionResolvedByItsRules() {
+        $a = $this->calendarOf($this->customZone('+1000'), $this->eventIn('a', '05'));
+        $b = $this->calendarOf($this->customZone('-0300'), $this->eventIn('b', '06'));
+
+        $merged = (new ICSExportPlugin())->mergeObjects([], ['a.ics' => $a, 'b.ics' => $b]);
+
+        $this->assertStringNotContainsString('X-LIC-LOCATION', $merged->serialize());
+    }
 }

@@ -65,7 +65,7 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
             $raws = $nodeComp instanceof VObject\Component\VCalendar
                 ? $this->rawTimezones($inputObject, $components)
                 : [];
-            $renamedTzids = $this->exportTimezones($components, $raws, $timezones);
+            $renamedTzids = $this->exportTimezones($nodeComp, $components, $raws, $timezones);
             // Appended one by one: array_merge() would copy the growing list for every object.
             foreach ($this->exportedObjects($components, $renamedTzids) as $object) {
                 $objects[] = $object;
@@ -119,14 +119,15 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
     /**
      * Adds the time zones of one object to the export.
      *
+     * @param VObject\Component $object The object
      * @param VObject\Component[] $components The components of the object
      * @param string[] $raws The text of each VTIMEZONE, see rawTimezones()
      * @param ExportedTimezones $timezones
      * @return array TZID in the object => TZID it is exported under, when they differ
      */
-    private function exportTimezones(array $components, array $raws, ExportedTimezones $timezones) {
+    private function exportTimezones(VObject\Component $object, array $components, array $raws, ExportedTimezones $timezones) {
         $renamedTzids = [];
-        foreach ($this->firstDefinitions($components) as $index => $vtimezone) {
+        foreach ($this->readDefinitions($object, $components) as $index => $vtimezone) {
             $tzid = (string) $vtimezone->TZID;
             $exportedTzid = $timezones->add($vtimezone, $raws[$index] ?? null);
             if ($exportedTzid !== $tzid) {
@@ -138,26 +139,44 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
     }
 
     /**
-     * The first VTIMEZONE of each TZID: the object itself reads its TZID with it.
+     * The VTIMEZONE of each TZID that the object reads its TZID with.
      *
-     * @param VObject\Component[] $components
+     * vobject tries each VTIMEZONE of a TZID in turn and keeps the first one
+     * it resolves (linagora/esn-sabre#974): when a TZID is defined more than
+     * once, the definition exported is the first one that, alone in a
+     * calendar, resolves to the zone the object reads the TZID in. When none
+     * does, the first one.
+     *
+     * @param VObject\Component $object
+     * @param VObject\Component[] $components The components of $object
      * @return VObject\Component[] Index of the VTIMEZONE among the VTIMEZONEs of $components => VTIMEZONE
      */
-    private function firstDefinitions(array $components) {
-        $definitions = [];
-        $tzids = [];
+    private function readDefinitions(VObject\Component $object, array $components) {
+        $byTzid = [];
         $index = 0;
         foreach ($components as $component) {
             if ($component->name !== 'VTIMEZONE') {
                 continue;
             }
-            $tzid = (string) $component->TZID;
-            if (!isset($tzids[$tzid])) {
-                $tzids[$tzid] = true;
-                $definitions[$index] = $component;
-            }
+            $byTzid[(string) $component->TZID][$index] = $component;
             $index++;
         }
+
+        $definitions = [];
+        foreach ($byTzid as $tzid => $candidates) {
+            $chosen = array_key_first($candidates);
+            if (count($candidates) > 1) {
+                $read = ExportedTimezones::zoneName((string) $tzid, $object);
+                foreach ($candidates as $candidateIndex => $candidate) {
+                    if ($read !== null && ExportedTimezones::standaloneZoneName($candidate) === $read) {
+                        $chosen = $candidateIndex;
+                        break;
+                    }
+                }
+            }
+            $definitions[$chosen] = $candidates[$chosen];
+        }
+        ksort($definitions);
 
         return $definitions;
     }

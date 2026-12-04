@@ -2,6 +2,7 @@
 
 namespace ESN\DAV;
 
+use \Sabre\DAV\Exception;
 use \Sabre\DAV\Exception\BadRequest;
 use \Sabre\DAV\Exception\ReportNotSupported;
 use \Sabre\DAV\Server;
@@ -114,8 +115,20 @@ class ReportBodyValidationPlugin extends ServerPlugin {
         } catch (ParseException $e) {
             throw new BadRequest('The REPORT request body is not a valid XML document: ' . $e->getMessage());
         } catch (InvalidDataException | \ErrorException | \TypeError | \ValueError $e) {
-            throw new BadRequest('The REPORT request body is invalid: ' . $e->getMessage());
+            throw $this->invalidReportBody($e);
+        } catch (Exception $e) {
+            // Some deserialisers throw the base Sabre\DAV\Exception (500), e.g.
+            // DAVACL\Xml\Property\Principal on an empty <D:href/>. Client errors
+            // already answer the right status: only server errors are mapped.
+            if ($e->getHTTPCode() < 500) {
+                throw $e;
+            }
+            throw $this->invalidReportBody($e);
         }
+    }
+
+    private function invalidReportBody(\Throwable $cause): BadRequest {
+        return new BadRequest('The REPORT request body is invalid: ' . $cause->getMessage());
     }
 
     function httpAcl(RequestInterface $request, ResponseInterface $response) {

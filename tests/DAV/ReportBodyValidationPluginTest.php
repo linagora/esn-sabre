@@ -342,6 +342,23 @@ class ReportBodyValidationPluginTest extends \PHPUnit\Framework\TestCase {
     }
 
     /**
+     * DAVACL\Xml\Property\Principal throws the base Sabre\DAV\Exception (500)
+     * on an empty href.
+     */
+    function testReportWithEmptyAcePrincipalHrefShouldAnswerBadRequest() {
+        $response = $this->report('<D:acl xmlns:D="DAV:"><D:ace><D:principal><D:href/></D:principal></D:ace></D:acl>');
+
+        $this->assertEquals(400, $response->getStatus());
+        $this->assertStringContainsString('Sabre\DAV\Exception\BadRequest', $response->getBodyAsString());
+    }
+
+    function testReportWithBlankAcePrincipalHrefShouldAnswerBadRequest() {
+        $response = $this->report('<D:acl xmlns:D="DAV:"><D:ace><D:principal><D:href> </D:href></D:principal></D:ace></D:acl>');
+
+        $this->assertEquals(400, $response->getStatus());
+    }
+
+    /**
      * XMLReader accepts U+FEFF inside an element name but XMLWriter refuses it.
      * Sabre echoes unknown requested properties in the multistatus, so writing
      * that name used to throw a ValueError (500).

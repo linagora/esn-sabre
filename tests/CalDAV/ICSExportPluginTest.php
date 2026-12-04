@@ -345,4 +345,31 @@ class ICSExportPluginTest extends \PHPUnit\Framework\TestCase {
 
         $this->assertSame(['Custom', 'Custom-2'], $this->tzids($merged));
     }
+
+    /**
+     * linagora/esn-sabre#974
+     */
+    function testMergeExportsTheDefinitionTheObjectIsReadWith() {
+        $incomplete = "BEGIN:VTIMEZONE\r\nTZID:Custom\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\n"
+            . "TZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n";
+        $ics = $this->calendarOf($incomplete, $this->customZone('+0200'), $this->eventIn('b', '12'));
+
+        $merged = $this->assertMergedAsWhenSerialized(['b.ics' => $ics]);
+
+        $this->assertSame(['b' => '20260112T080000'], $this->utcStarts($merged));
+        $this->assertSame(['Custom'], $this->tzids($merged));
+    }
+
+    function testMergeKeepsTheFirstDefinitionWhenNoneResolvesAlone() {
+        $incomplete = function ($offset) {
+            return "BEGIN:VTIMEZONE\r\nTZID:Custom\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\n"
+                . "TZOFFSETTO:$offset\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n";
+        };
+        $ics = $this->calendarOf($incomplete('+0100'), $incomplete('+0300'), $this->eventIn('b', '12'));
+
+        $merged = $this->assertMergedAsWhenSerialized(['b.ics' => $ics]);
+
+        $this->assertStringContainsString('TZOFFSETTO:+0100', $merged->VTIMEZONE->serialize());
+        $this->assertSame(['b' => '20260112T100000'], $this->utcStarts($merged));
+    }
 }

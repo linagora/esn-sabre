@@ -166,6 +166,38 @@ class ExportedTimezones {
     }
 
     /**
+     * The name of the time zone $document reads $tzid in, null when it cannot be told.
+     *
+     * @param string $tzid
+     * @param VObject\Component|null $document
+     * @return string|null
+     */
+    public static function zoneName($tzid, ?VObject\Component $document) {
+        try {
+            return VObject\TimeZoneUtil::getTimeZone($tzid, $document)->getName();
+        } catch (\Exception $e) {
+            return null;
+        }
+    }
+
+    /**
+     * The name of the time zone a copy of $vtimezone, alone in a calendar,
+     * resolves to: the zone it gives a reader of the export, where it is the
+     * only definition of its TZID.
+     *
+     * @param VObject\Component $vtimezone
+     * @return string|null
+     */
+    public static function standaloneZoneName(VObject\Component $vtimezone) {
+        $calendar = new VObject\Component\VCalendar();
+        $copy = $calendar->add(clone $vtimezone);
+        $name = self::zoneName((string) $copy->TZID, $calendar);
+        $calendar->destroy();
+
+        return $name;
+    }
+
+    /**
      * The name of the time zone a VTIMEZONE resolves to in its object, null
      * when it does not resolve.
      *

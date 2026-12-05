@@ -20,7 +20,12 @@ use \Sabre\VObject\Property\ICalendar\DateTime as DateTimeProperty;
  * - ETags and size calculation
  */
 class CalendarDataNormalizer {
-    const MAX_DATE = '2038-01-01';
+    /**
+     * The end of the window of a series whose last instance is not computed (infinite, beyond the walk budget,
+     * unexpandable): the series stays in every time-range query from its start on, the post-filter decides. It
+     * used to be 2038-01-01, which dropped every instance after it, and a series starting later altogether.
+     */
+    const OPEN_END = '9999-12-31T23:59:59Z';
 
     private const ONE_DAY = 86400;
 
@@ -171,8 +176,7 @@ class CalendarDataNormalizer {
             $this->validateEventDates($event);
 
             list($start, $end) = $this->calculateEventWindow($event);
-            // A negative DURATION, or an infinite rule starting after the
-            // MAX_DATE fallback, must never yield a window ending before it starts.
+            // A negative DURATION must never yield a window ending before it starts.
             $end = max($start, $end);
 
             $firstOccurence = $firstOccurence === null ? $start : min($firstOccurence, $start);
@@ -300,20 +304,19 @@ class CalendarDataNormalizer {
      * @return int End timestamp
      */
     private function calculateRecurringEndDate($component, $it) {
-        $maxDate = new \DateTime(self::MAX_DATE);
-
         try {
             if ($it->isInfinite()) {
-                return $maxDate->getTimeStamp();
+                return self::openEnd();
             }
 
-            $bound = $this->recurrenceRuleBound($component, $it, $maxDate);
+            $bound = $this->recurrenceRuleBound($component, $it);
             if ($bound !== null) {
                 return $bound;
             }
 
-            return $this->findLastRecurrenceDate($it, $maxDate);
-        } catch (\Exception $e) {
+            return $this->findLastRecurrenceDate($it);
+        } catch (\Throwable $e) {
+            // vobject also throws Error and TypeError on malformed rules, and DateTime past its years.
             return $this->openEndedFallback($component, $e);
         }
     }
@@ -324,14 +327,18 @@ class CalendarDataNormalizer {
      * open-ended so it stays discoverable by time-range queries instead of being lost.
      *
      * @param VObject\Component $component
-     * @param \Exception $e
-     * @return int MAX_DATE
+     * @param \Throwable $e
+     * @return int OPEN_END
      */
-    private function openEndedFallback($component, \Exception $e) {
+    private function openEndedFallback($component, \Throwable $e) {
         error_log('CalendarDataNormalizer: could not expand recurrence for UID '
             . (string) $component->UID . ', falling back to open-ended: ' . $e->getMessage());
 
-        return (new \DateTime(self::MAX_DATE))->getTimeStamp();
+        return self::openEnd();
+    }
+
+    private static function openEnd(): int {
+        return (new \DateTime(self::OPEN_END))->getTimeStamp();
     }
 
     /**
@@ -348,10 +355,9 @@ class CalendarDataNormalizer {
      *
      * @param VObject\Component $component
      * @param VObject\Recur\EventIterator $it rewound on the first instance
-     * @param \DateTime $maxDate
      * @return int|null
      */
-    private function recurrenceRuleBound($component, $it, $maxDate) {
+    private function recurrenceRuleBound($component, $it) {
         // The iterator ignores the RRULE of an override and prefers RDATE to it.
         if (isset($component->{'RECURRENCE-ID'}) || isset($component->RDATE)
             || count($component->select('RRULE')) !== 1) {
@@ -361,7 +367,7 @@ class CalendarDataNormalizer {
         $parts = array_change_key_case($component->RRULE->getParts(), CASE_UPPER);
 
         if (isset($parts['COUNT'])) {
-            return $this->countBound($component, $it, $parts, $maxDate);
+            return $this->countBound($component, $it, $parts);
         }
 
         if (!isset($parts['UNTIL']) || !is_string($parts['UNTIL'])) {
@@ -377,14 +383,14 @@ class CalendarDataNormalizer {
             $end += self::ONE_DAY;
         }
 
-        return min($end, $maxDate->getTimeStamp());
+        return min($end, self::openEnd());
     }
 
     /**
      * The end of the window of a series bounded by COUNT, or null when its
      * instances must be walked.
      *
-     * - COUNT above the walk budget: MAX_DATE, as the walk would give up.
+     * - COUNT above the walk budget: OPEN_END, as the walk would give up.
      * - A rule generating its instances in every period (see
      *   countSpanInDays()): its last instance starts that many days after the
      *   first one. EXDATE only removes instances, so the window never ends
@@ -394,12 +400,11 @@ class CalendarDataNormalizer {
      * @param VObject\Component $component
      * @param VObject\Recur\EventIterator $it rewound on the first instance
      * @param array $parts RRULE parts, upper-case names
-     * @param \DateTime $maxDate
      * @return int|null
      */
-    private function countBound($component, $it, array $parts, $maxDate) {
+    private function countBound($component, $it, array $parts) {
         if ((int) $parts['COUNT'] > $this->walkBudget()) {
-            return $maxDate->getTimeStamp();
+            return self::openEnd();
         }
 
         // An excluded DTSTART makes the first instance later: the span counted
@@ -410,15 +415,15 @@ class CalendarDataNormalizer {
             return null;
         }
 
-        if ($spanInDays * self::ONE_DAY >= $maxDate->getTimeStamp() - $firstStart->getTimeStamp()) {
-            return $maxDate->getTimeStamp();
+        // Past OPEN_END, the date arithmetic below would leave the years DateTime can write.
+        if ($spanInDays * self::ONE_DAY >= self::openEnd() - $firstStart->getTimeStamp()) {
+            return self::openEnd();
         }
 
         $lastStart = $firstStart->add(new \DateInterval('P' . $spanInDays . 'D'));
         $slack = $this->startsInUtc($component) ? 0 : self::ONE_DAY;
-        $end = $lastStart->getTimeStamp() + $this->instanceDuration($it) + $slack;
 
-        return min($end, $maxDate->getTimeStamp());
+        return min($lastStart->getTimeStamp() + $this->instanceDuration($it) + $slack, self::openEnd());
     }
 
     /**
@@ -548,26 +553,27 @@ class CalendarDataNormalizer {
      * Each instance contributes the later of its start and end, so that a
      * negative duration cannot hide the instances themselves.
      *
-     * The walk ends at MAX_DATE once it has spent its budget: the window is a
-     * hull and may end later than the last instance.
+     * A series with instances left once the walk has spent its budget is
+     * open-ended: the window is a hull and may end later than the last
+     * instance, never before. The walk is bounded by the budget only, not by
+     * a date, so that a series starting after any date is walked too.
      *
      * @param VObject\Recur\EventIterator $it
-     * @param \DateTime $maxDate
      * @return int Last occurrence timestamp
      */
-    private function findLastRecurrenceDate($it, $maxDate) {
+    private function findLastRecurrenceDate($it) {
         $end = max($it->getDtStart(), $it->getDtEnd());
         $budget = $this->walkBudget();
 
-        for ($steps = 0; $it->valid() && $end < $maxDate; $steps++) {
-            if ($steps === $budget) {
-                return $maxDate->getTimeStamp();
+        for ($steps = 0; $it->valid(); $steps++) {
+            if ($steps === $budget || $end->getTimeStamp() >= self::openEnd()) {
+                return self::openEnd();
             }
             $end = max($end, $it->getDtStart(), $it->getDtEnd());
             $it->next();
         }
 
-        return $end->getTimeStamp();
+        return min($end->getTimeStamp(), self::openEnd());
     }
 
     /**
@@ -576,7 +582,7 @@ class CalendarDataNormalizer {
      * A positive Settings::$maxRecurrences already stops the iterator. When
      * the limit is disabled, the walk keeps its own bound, so that a dense
      * series (FREQ=HOURLY from year 1015, FREQ=SECONDLY...) cannot hold the
-     * request for millions of instances up to MAX_DATE.
+     * request for millions of instances.
      *
      * @return int
      */

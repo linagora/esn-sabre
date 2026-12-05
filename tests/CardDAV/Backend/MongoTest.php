@@ -564,4 +564,59 @@ class MongoTest extends AbstractDatabaseTestBase {
         }
         $this->fail('The listing does not end');
     }
+
+    function testCardsOfAddressBooksByEmailAreReadFromTheEmailsIndex() {
+        $this->backend->ensureIndexes();
+        $otherBookId = $this->generateId();
+        $vcard = fn($email) => "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:x\r\nEMAIL:first@example.org\r\nEMAIL:" . $email . "\r\nEND:VCARD\r\n";
+        $this->backend->createCard($this->bookId, 'alice1.vcf', $vcard('Alice@Example.org'));
+        $this->backend->createCard($otherBookId, 'alice2.vcf', $vcard('mailto:alice@example.org'));
+        $this->backend->createCard($this->bookId, 'bob.vcf', $vcard('bob@example.org'));
+        // Enough other contacts that reading the whole address book is not as cheap as the emails index
+        for ($i = 0; $i < 50; $i++) {
+            $this->backend->createCard($this->bookId, 'other' . $i . '.vcf', $vcard('other' . $i . '@example.org'));
+        }
+
+        $command = null;
+        \ESN\DAV\MongoFindCounter::count('cards', function () use ($otherBookId, &$cards) {
+            $cards = $this->backend->getCardsOfAddressBooksByEmail([$this->bookId, $otherBookId], 'ALICE@example.org');
+        }, function ($find) use (&$command) {
+            $command = $find;
+            return true;
+        });
+
+        $this->assertEqualsCanonicalizing(['alice1.vcf', 'alice2.vcf'], array_map(fn($card) => $card['uri'], $cards));
+        $explain = $this->db->command(['explain' => ['find' => 'cards', 'filter' => $command->filter, 'collation' => $command->collation],
+            'verbosity' => 'queryPlanner'], ['typeMap' => ['root' => 'array', 'document' => 'array', 'array' => 'array']])->toArray()[0];
+        $this->assertContains('addressbookid_1_emails_1_en_strength1', $this->indexNames($explain['queryPlanner']['winningPlan']));
+    }
+
+    function testEveryEmailOfACardIsStoredTrimmedWithoutMailto() {
+        $vcard = fn($emails) => "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:x\r\n" . $emails . "END:VCARD\r\n";
+        $this->backend->createCard($this->bookId, 'paul.vcf', $vcard(
+            "EMAIL:paul@home.test\r\nEMAIL;TYPE=PREF: MAILTO:Paul@Work.test \r\nEMAIL:mailto:\r\nEMAIL:paul@home.test\r\nEMAIL:not-mailto:x@y.test\r\n"
+        ));
+
+        $card = $this->db->cards->findOne(['uri' => 'paul.vcf']);
+        $this->assertSame(['paul@home.test', 'Paul@Work.test', 'not-mailto:x@y.test'], iterator_to_array($card['emails'] ?? [], false));
+        // The preferred email used for sorting stays as written
+        $this->assertSame('MAILTO:Paul@Work.test', $card['email_sort']);
+
+        $this->backend->updateCard($this->bookId, 'paul.vcf', $vcard("EMAIL:paul@new.test\r\n"));
+        $this->assertSame(['paul@new.test'], iterator_to_array($this->db->cards->findOne(['uri' => 'paul.vcf'])['emails'] ?? [], false));
+
+        $this->backend->updateCard($this->bookId, 'paul.vcf', $vcard(''));
+        $this->assertSame([], iterator_to_array($this->db->cards->findOne(['uri' => 'paul.vcf'])['emails'] ?? [], false));
+    }
+
+    private function indexNames(array $plan): array {
+        $names = isset($plan['indexName']) ? [$plan['indexName']] : [];
+        foreach ($plan as $value) {
+            if (is_array($value)) {
+                $names = array_merge($names, $this->indexNames($value));
+            }
+        }
+
+        return $names;
+    }
 }

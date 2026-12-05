@@ -3,6 +3,8 @@
 namespace ESN\CardDAV\Plugin;
 
 use ESN\CardDAV\ContactCursor;
+use ESN\Utils\AuthTenant;
+use ESN\Utils\TenantType;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Sabre\DAV\Exception\BadRequest;
 
@@ -448,5 +450,176 @@ class GetAllContactsRouteTest extends \ESN\CardDAV\PluginTestBase {
             'single email' => ['4.0', "EMAIL;PREF=1:zoe@example.org\r\n", ['zoe@example.org']],
             'no email' => ['4.0', '', []]
         ];
+    }
+
+    function testEmailFindsCardsOfOwnDelegatedAndSubscribedBooksIgnoringCase() {
+        $this->delegate($this->user2Book1Id, \Sabre\DAV\Sharing\Plugin::INVITE_ACCEPTED);
+        $this->subscribe($this->user3Book1Id, $this->userTestId3, 'user3book1');
+        $this->addCard($this->user1Book1Id, 'own', 'Alice@Example.org');
+        $this->addCard($this->user1Book1Id, 'other', 'bob@example.org');
+        // Not its preferred email: any email of a card counts
+        $this->addCard($this->user2Book1Id, 'delegated', 'other@example.org', "EMAIL:alice@example.org\r\n");
+        $this->addCard($this->user3Book1Id, 'subscribed', 'ALICE@example.org');
+
+        $items = $this->findByEmail('alice%40EXAMPLE.org');
+
+        $this->assertEqualsCanonicalizing(['own', 'delegated', 'subscribed'], $this->cardNames($items));
+        foreach ($items as $item) {
+            // Each card keeps the path the user reads it through
+            $this->assertStringStartsWith('/addressbooks/' . $this->userTestId1 . '/', $item->{'_links'}->self->href);
+        }
+        $subscribed = array_values(array_filter($items, fn($item) => basename($item->{'_links'}->self->href) === 'subscribed'));
+        $this->assertSame('/addressbooks/' . $this->userTestId1 . '/sub1/subscribed', $subscribed[0]->{'_links'}->self->href);
+    }
+
+    function testEmailLeavesOutPendingAndDeclinedDelegationsAndDisabledGroupBooks() {
+        $this->delegate($this->user2Book1Id, \Sabre\DAV\Sharing\Plugin::INVITE_NORESPONSE);
+        $this->delegate($this->user3Book1Id, \Sabre\DAV\Sharing\Plugin::INVITE_DECLINED);
+        $groupBookId = $this->carddavBackend->createAddressBook('principals/domains/' . SERVER_MOCK_DOMAIN_ID, 'gab', [
+            '{DAV:}acl' => ['{DAV:}read'],
+            '{http://open-paas.org/contacts}type' => 'group',
+            '{http://open-paas.org/contacts}state' => 'disabled'
+        ]);
+        $this->delegate($groupBookId, \Sabre\DAV\Sharing\Plugin::INVITE_ACCEPTED);
+        $this->addCard($this->user2Book1Id, 'pending', 'alice@example.org');
+        $this->addCard($this->user3Book1Id, 'declined', 'alice@example.org');
+        $this->addCard($groupBookId, 'disabled', 'alice@example.org');
+
+        $this->assertSame([], $this->findByEmail('alice%40example.org'));
+    }
+
+    #[DataProvider('domainBookSources')]
+    function testEmailSearchesDomainBooksOnlyWhenAsked(string $flag, string $uri) {
+        $bookId = $this->carddavBackend->createAddressBook('principals/domains/' . SERVER_MOCK_DOMAIN_ID, $uri, [
+            '{DAV:}acl' => ['{DAV:}read'],
+            '{http://open-paas.org/contacts}type' => 'group',
+            '{http://open-paas.org/contacts}state' => 'enabled'
+        ]);
+        $this->addCard($bookId, 'domain-card', 'alice@example.org');
+
+        $this->assertSame([], $this->findByEmail('alice%40example.org'));
+
+        $items = $this->findByEmail('alice%40example.org&' . $flag . '=true');
+        $this->assertCount(1, $items);
+        $this->assertSame('/addressbooks/' . SERVER_MOCK_DOMAIN_ID . '/' . $uri . '/domain-card', $items[0]->{'_links'}->self->href);
+    }
+
+    static function domainBookSources(): array {
+        return [
+            'domain members' => ['domainMember', 'domain-members'],
+            'domain address book' => ['domainContacts', 'dab']
+        ];
+    }
+
+    function testEmailMatchesWholeEmailsLiterally() {
+        $email = 'a+b.c(d)@example.org';
+        $this->addCard($this->user1Book1Id, 'exact', $email);
+        $this->addCard($this->user1Book1Id, 'longer', 'x' . $email);
+        $this->addCard($this->user1Book1Id, 'suffixed', $email . '.uk');
+        // What the email would match when read as a regular expression
+        $this->addCard($this->user1Book1Id, 'pattern', 'aabxcd@exampleXorg');
+        $this->addCard($this->user1Book1Id, 'in-name', 'other@example.org', 'NOTE:' . $email . "\r\n");
+        $this->addCard($this->user1Book1Id, 'not-preferred', 'preferred@example.org', 'EMAIL:' . $email . "\r\n", '3.0', 'TYPE=PREF');
+
+        $this->assertEqualsCanonicalizing(['exact', 'not-preferred'], $this->cardNames($this->findByEmail(urlencode(' ' . $email . ' '))));
+    }
+
+    function testEmailReturnsEveryCardSharingItAndNothingWhenNoneMatches() {
+        $this->addCard($this->user1Book1Id, 'twin1', 'twin@example.org');
+        $this->addCard($this->user1Book1Id, 'twin2', 'twin@example.org');
+
+        $response = $this->makeRequest('GET', '/contacts/' . $this->userTestId1 . '.json?email=twin%40example.org');
+        $this->assertEquals(200, $response->status, $response->getBodyAsString());
+        $body = json_decode($response->getBodyAsString());
+        $this->assertEqualsCanonicalizing(['twin1', 'twin2'], $this->cardNames($body->{'_embedded'}->{'dav:item'}));
+        $this->assertSame('/contacts/' . $this->userTestId1 . '.json', $body->{'_links'}->self->href);
+        $this->assertObjectNotHasProperty('next', $body);
+
+        $this->assertSame([], $this->findByEmail('nobody%40example.org'));
+    }
+
+    function testEmailIsLookedUpInOneCardQueryWhateverTheNumberOfBooks() {
+        $this->delegate($this->user2Book1Id, \Sabre\DAV\Sharing\Plugin::INVITE_ACCEPTED);
+        $this->subscribe($this->user3Book1Id, $this->userTestId3, 'user3book1');
+        $this->createAddressBook('principals/users/' . $this->userTestId1, 'second');
+
+        $cardQueries = \ESN\DAV\MongoFindCounter::count('cards', function () {
+            $this->findByEmail('alice%40example.org');
+        });
+
+        $this->assertSame(1, $cardQueries);
+    }
+
+    #[DataProvider('invalidEmailLookups')]
+    function testInvalidEmailLookupIsRejected(string $query) {
+        $response = $this->makeRequest('GET', '/contacts/' . $this->userTestId1 . '.json?' . $query);
+
+        $this->assertEquals(400, $response->status, $response->getBodyAsString());
+    }
+
+    static function invalidEmailLookups(): array {
+        return [
+            'empty' => ['email='],
+            'blank' => ['email=%20%20'],
+            'mailto only' => ['email=mailto%3A'],
+            'not UTF-8' => ['email=%FF%40work.test'],
+            'array' => ['email[]=alice%40example.org'],
+            'with limit' => ['email=alice%40example.org&limit=10'],
+            'with after' => ['email=alice%40example.org&after=' . ContactCursor::encode(self::CURSOR_CARD)],
+            'with sort' => ['email=alice%40example.org&sort=fn'],
+            'with order' => ['email=alice%40example.org&order=asc']
+        ];
+    }
+
+    function testOtherUserCannotFindContactsByEmail() {
+        $this->addCard($this->user2Book1Id, 'secret', 'alice@example.org');
+
+        $response = $this->makeRequest('GET', '/contacts/' . $this->userTestId2 . '.json?email=alice%40example.org');
+
+        $this->assertEquals(403, $response->status);
+    }
+
+    function testTechnicalUserFindsContactsByEmailOfAnyUser() {
+        $this->addCard($this->user2Book1Id, 'found', 'alice@example.org');
+        $this->authBackend->setAuthTenant(new AuthTenant($this->userTestId1, SERVER_MOCK_DOMAIN_ID, TenantType::Technical));
+        $this->server->tree->markDirty('');
+
+        $response = $this->makeRequest('GET', '/contacts/' . $this->userTestId2 . '.json?email=alice%40example.org');
+
+        $this->assertEquals(200, $response->status, $response->getBodyAsString());
+        $this->assertSame(['found'], $this->cardNames(json_decode($response->getBodyAsString())->{'_embedded'}->{'dav:item'}));
+    }
+
+    private function findByEmail(string $query): array {
+        $response = $this->makeRequest('GET', '/contacts/' . $this->userTestId1 . '.json?email=' . $query);
+        $this->assertEquals(200, $response->status, $response->getBodyAsString());
+
+        return json_decode($response->getBodyAsString())->{'_embedded'}->{'dav:item'};
+    }
+
+    private function cardNames(array $items): array {
+        return array_map(fn($item) => basename($item->{'_links'}->self->href), $items);
+    }
+
+    private function addCard($bookId, string $uri, string $email, string $extra = '', string $version = '3.0', string $emailParameters = '') {
+        $emailLine = 'EMAIL' . ($emailParameters !== '' ? ';' . $emailParameters : '') . ':' . $email . "\r\n";
+        $this->carddavBackend->createCard($bookId, $uri, "BEGIN:VCARD\r\nVERSION:" . $version . "\r\nUID:" . $uri . "\r\nFN:" . $uri . "\r\n" . $emailLine . $extra . "END:VCARD\r\n");
+    }
+
+    private function delegate($bookId, int $inviteStatus) {
+        $this->carddavBackend->updateInvites($bookId, [new \Sabre\DAV\Xml\Element\Sharee([
+            'href' => 'mailto:' . $this->userTestEmail1,
+            'principal' => 'principals/users/' . $this->userTestId1,
+            'access' => \Sabre\DAV\Sharing\Plugin::ACCESS_READ,
+            'inviteStatus' => $inviteStatus,
+            'properties' => []
+        ])]);
+    }
+
+    private function subscribe($bookId, string $ownerId, string $uri) {
+        $this->carddavBackend->setPublishStatus(['id' => $bookId, 'principaluri' => 'principals/users/' . $ownerId, 'uri' => $uri], '{DAV:}read');
+        $this->carddavBackend->createSubscription('principals/users/' . $this->userTestId1, 'sub1', [
+            '{http://open-paas.org/contacts}source' => new \Sabre\DAV\Xml\Property\Href('addressbooks/' . $ownerId . '/' . $uri, false)
+        ]);
     }
 }

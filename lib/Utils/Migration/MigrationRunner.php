@@ -8,6 +8,7 @@ use ESN\CalDAV\Migration\Version0005RecomputePrivateOverrideClassificationAgain;
 use ESN\CalDAV\Migration\Version0006CreateTimeRangeByEndIndex;
 use ESN\CalDAV\Migration\Version0007RemapSharedInstanceSubscriptions;
 use ESN\CardDAV\Migration\Version0001BackfillContactSortFields;
+use ESN\CardDAV\Migration\Version0008BackfillContactEmails;
 use ESN\DAV\Migration\Version0004BackfillChangeDates;
 use MongoDB\Collection;
 use MongoDB\Database;
@@ -27,6 +28,7 @@ class MigrationRunner
             5 => new Version0005RecomputePrivateOverrideClassificationAgain(),
             6 => new Version0006CreateTimeRangeByEndIndex(),
             7 => new Version0007RemapSharedInstanceSubscriptions(),
+            8 => new Version0008BackfillContactEmails(),
         ];
     }
 

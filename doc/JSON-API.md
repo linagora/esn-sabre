@@ -357,6 +357,19 @@ full name in descending order, with `_id` descending to break equal-name ties.
 falling back to the first email; equal preferences keep the first email. Missing emails
 sort first for `asc`, last for `desc`. Existing cards require `email_sort` to be populated before enabling email sorting.
 
+**Find by email:** `email=alice@example.org` returns, in one response and one database query, every contact of the
+same address books holding the given email in any of its `EMAIL` properties, not only the preferred one. The match
+ignores case and accents (the collation of the emails index: `josé@x.org` matches `jose@x.org`) and is otherwise exact
+(no partial match, no pattern). A leading `mailto:`, in any case, and leading and trailing
+blanks are ignored, both in the parameter and in the contacts: `email=mailto:alice@example.org` finds a contact
+stored as `EMAIL:alice@example.org`, and the other way round. Other properties of a contact are not searched. The
+response has no `next` and is not sorted; each contact keeps the path the user reads it through. `delegate`, `share`,
+`domainMember` and `domainContacts` select the address books as for the listing. An empty or blank `email`, `mailto:`
+alone, or `email` with `limit`, `after`, `sort` or `order`, gets a 400.
+
+Contacts written before this lookup existed are found by their preferred email only until
+[database migration 8](storage/MIGRATIONS.md#version-8--store-every-email-of-the-contacts) has stored their emails.
+
 ## POST /addressbooks/{addressbookHomeId}.json
 
 Create an address book in the specified addressbook home.
@@ -400,6 +413,9 @@ List all contacts in the address book.
 - modifiedBefore: Timestamp in seconds, to list contacts modified before a specificed time
 - after: The `next` cursor of the previous page, see below
 - order: `asc` (default) or `desc`, only applied to cursor pagination, see below
+- email: Lists every contact of the address book holding this email in any of its `EMAIL` properties, as `email`
+  on `GET /contacts/{userId}.json` does. Not paginated nor sorted: combined with `offset`, `limit`, `sort`, `order`,
+  `search`, `after` or `modifiedBefore`, or empty, it gets a 400.
 
 **Response:**
 

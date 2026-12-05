@@ -52,6 +52,10 @@ class CalendarHome extends \Sabre\CalDAV\CalendarHome {
     }
 
     private function wrapCalendarForACLs($cal) {
+        if ($cal instanceof \Sabre\CalDAV\Schedule\Inbox && !$cal instanceof Schedule\Inbox) {
+            return new Schedule\Inbox($this->caldavBackend, $this->principalInfo['uri']);
+        }
+
         if ($cal instanceof \Sabre\CalDAV\SharedCalendar) {
             return new SharedCalendar($cal);
         }

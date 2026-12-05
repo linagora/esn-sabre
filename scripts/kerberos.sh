@@ -59,6 +59,15 @@ render_kerberos() {
   envsubst '${KERBEROS_KEYTAB} ${NGINX_KERBEROS_SERVICE} ${NGINX_KERBEROS_REALM} ${KERBEROS_LARGE_CLIENT_HEADER_BUFFERS}' \
     < "$NGINX_KERBEROS_TEMPLATE" > "$NGINX_KERBEROS_SERVER_CONF" \
     || fail "could not write the nginx Kerberos configuration"
+  # Without it the module strips any realm that only starts with ours (alice@CORP.COM.EVIL -> alice).
+  grep -Eq '^[[:space:]]*auth_gss_format_full[[:space:]]+on;' "$NGINX_KERBEROS_SERVER_CONF" \
+    || fail "nginx Kerberos configuration: auth_gss_format_full on is required"
+  # The Debian module takes a $remote_user filled before the access phase (e.g. from a client's Basic header) as a
+  # completed login: no key or variable evaluated before it may read $remote_user.
+  local early_remote_user
+  early_remote_user=$(grep -rEn '^[[:space:]]*(map|limit_req_zone|limit_conn_zone|set)[[:space:]][^;]*\$remote_user' /etc/nginx 2>/dev/null | head -n 1)
+  [ -z "$early_remote_user" ] \
+    || fail "nginx configuration reads \$remote_user before authentication, which Kerberos cannot be combined with: $early_remote_user"
   {
     echo "# Rendered by scripts/kerberos.sh: Kerberos tickets are validated in /__krb."
     echo "if (\$http_authorization ~* \"^Negotiate\\s\") {"

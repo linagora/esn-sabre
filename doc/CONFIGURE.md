@@ -447,7 +447,12 @@ Operational notes:
  - A user disabled in the KDC keeps access until their ticket expires (10 hours by default in
    Active Directory): Sabre never queries the KDC. Use `LDAP_FILTER` to exclude disabled directory
    entries, as for Basic authentication.
- - `KERBEROS_ENABLED=true` cannot be combined with `NGINX_AUTH_BASIC`.
+ - `KERBEROS_ENABLED=true` cannot be combined with `NGINX_AUTH_BASIC`, nor with an Nginx configuration
+   that reads `$remote_user` in a `map`, `set`, `limit_req_zone` or `limit_conn_zone`: the Debian
+   SPNEGO module takes a `$remote_user` filled before authentication (from a client's `Basic`
+   header) as a completed login. The container refuses to start in both cases.
+ - Nginx refuses (`403`) a principal holding `:` or `/` or more than one `@`, anonymous tickets
+   included, before the module hands the name on in a form that `:` would cut short.
 
 ## create the configuration file
 

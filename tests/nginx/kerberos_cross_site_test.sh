@@ -118,6 +118,24 @@ cid=$(start) || { failed "container did not start"; exit 1; }
 expect_not_refused "Origin https://evil.example" "$cid" "${NEGOTIATE[@]}" -H 'Origin: https://evil.example'
 docker rm -f "$cid" >/dev/null
 
+echo "3. KERBEROS_ENABLED=true: a configuration reading \$remote_user before authentication stops the container"
+printf 'map $remote_user $early_user {\n    default $remote_user;\n}\n' > "$KEYTAB_DIR/early_remote_user.conf"
+cid=$(docker create "${LABEL[@]}" "${WITHOUT_MONGO[@]}" "${KERBEROS[@]}" "$IMAGE")
+docker cp "$KEYTAB_DIR/dav.keytab" "$cid:/tmp/dav.keytab" >/dev/null
+docker cp "$KEYTAB_DIR/early_remote_user.conf" "$cid:/etc/nginx/conf.d/early_remote_user.conf" >/dev/null
+docker start "$cid" >/dev/null
+for _ in $(seq 1 60); do
+  [ "$(docker inspect -f '{{.State.Running}}' "$cid")" = true ] || break
+  sleep 0.5
+done
+if [ "$(docker inspect -f '{{.State.Running}}' "$cid")" != true ] \
+    && docker logs "$cid" 2>&1 | grep -qF 'reads $remote_user before authentication'; then
+  pass "the container refused to start"
+else
+  failed "the container started, or stopped for another reason"
+fi
+docker rm -f "$cid" >/dev/null
+
 echo
 if [ "$FAILURES" -gt 0 ]; then
   echo "Nginx Kerberos cross-site test: $FAILURES check(s) failed"

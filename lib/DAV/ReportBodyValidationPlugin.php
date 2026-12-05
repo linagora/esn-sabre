@@ -99,6 +99,7 @@ class ReportBodyValidationPlugin extends ServerPlugin {
         $this->assertWellFormedBody($request, $response);
 
         $result = $this->parseReportBody($request, $rootElementName);
+        $this->normalizeTextMatches($result);
 
         if ($this->server->emit('report', [$rootElementName, $result, $request->getPath()])) {
             // No plugin handled the report
@@ -125,6 +126,49 @@ class ReportBodyValidationPlugin extends ServerPlugin {
             }
             throw $this->invalidReportBody($e);
         }
+    }
+
+    /**
+     * Sabre's CalDAV and CardDAV filter deserialisers copy the content of a `text-match` as is: null when it is
+     * empty, an array when it holds elements. Its validators then throw a TypeError (500) on it. An empty
+     * text-match is the empty substring, which every value contains (RFC 4791 9.7.5, RFC 6352 10.5.4); one holding
+     * elements is not a valid body.
+     */
+    private function normalizeTextMatches($report): void {
+        if (!($report instanceof \Sabre\CalDAV\Xml\Request\CalendarQueryReport
+                || $report instanceof \Sabre\CardDAV\Xml\Request\AddressBookQueryReport)
+                || !is_array($report->filters)) {
+            return;
+        }
+
+        $report->filters = $this->normalizeFilterTextMatches($report->filters);
+    }
+
+    private function normalizeFilterTextMatches(array $filter): array {
+        foreach ($filter as $key => $value) {
+            if ($key === 'text-match' && is_array($value)) {
+                $filter[$key] = $this->normalizeTextMatch($value);
+            } else if ($key === 'text-matches' && is_array($value)) {
+                $filter[$key] = array_map(fn($textMatch) =>
+                    is_array($textMatch) ? $this->normalizeTextMatch($textMatch) : $textMatch, $value);
+            } else if (is_array($value)) {
+                $filter[$key] = $this->normalizeFilterTextMatches($value);
+            }
+        }
+
+        return $filter;
+    }
+
+    private function normalizeTextMatch(array $textMatch): array {
+        $value = $textMatch['value'] ?? null;
+
+        if ($value === null) {
+            $textMatch['value'] = '';
+        } else if (!is_string($value)) {
+            throw new BadRequest('The REPORT request body is invalid: a text-match must hold text only');
+        }
+
+        return $textMatch;
     }
 
     private function invalidReportBody(\Throwable $cause): BadRequest {

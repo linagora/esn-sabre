@@ -18,6 +18,7 @@ class ReportBodyValidationPluginTest extends \PHPUnit\Framework\TestCase {
         $server = new \Sabre\DAV\Server($root);
         $server->sapi = new \Sabre\HTTP\SapiMock();
         $server->xml->elementMap['{urn:ietf:params:xml:ns:caldav}calendar-query'] = \Sabre\CalDAV\Xml\Request\CalendarQueryReport::class;
+        $server->xml->elementMap['{urn:ietf:params:xml:ns:carddav}addressbook-query'] = \Sabre\CardDAV\Xml\Request\AddressBookQueryReport::class;
         $server->xml->elementMap['{urn:ietf:params:xml:ns:caldav}mkcalendar'] = \Sabre\CalDAV\Xml\Request\MkCalendar::class;
         $server->xml->elementMap['{urn:ietf:params:xml:ns:caldav}supported-calendar-component-set'] = \Sabre\CalDAV\Xml\Property\SupportedCalendarComponentSet::class;
         $server->addPlugin(new \Sabre\DAV\Auth\Plugin(new class implements \Sabre\DAV\Auth\Backend\BackendInterface {
@@ -326,6 +327,72 @@ class ReportBodyValidationPluginTest extends \PHPUnit\Framework\TestCase {
 
         $this->assertEquals(415, $response->getStatus());
         $this->assertStringContainsString('ReportNotSupported', $response->getBodyAsString());
+    }
+
+    private function filtersReachingTheReportHandler($body) {
+        $server = $this->prepareServer();
+        $filters = null;
+        $server->on('report', function ($name, $report) use (&$filters) {
+            $filters = $report->filters;
+            return false;
+        });
+        $server->httpRequest = new \Sabre\HTTP\Request('REPORT', '/', ['Content-Type' => 'application/xml', 'Depth' => '1'], $body);
+        $server->exec();
+
+        return [$server->httpResponse, $filters];
+    }
+
+    private function vEventPropFilter($propFilter) {
+        return '<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:getetag/></D:prop>'
+            . '<C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT">' . $propFilter
+            . '</C:comp-filter></C:comp-filter></C:filter></C:calendar-query>';
+    }
+
+    static function emptyCalendarTextMatches(): array {
+        return [
+            'prop-filter, empty element' => ['<C:prop-filter name="SUMMARY"><C:text-match/></C:prop-filter>', false],
+            'prop-filter, start and end tags' => ['<C:prop-filter name="SUMMARY"><C:text-match></C:text-match></C:prop-filter>', false],
+            'param-filter' => ['<C:prop-filter name="ATTENDEE"><C:param-filter name="PARTSTAT">'
+                . '<C:text-match collation="i;ascii-casemap"></C:text-match></C:param-filter></C:prop-filter>', true],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('emptyCalendarTextMatches')]
+    function testEmptyCalendarTextMatchReachesTheReportAsTheEmptyString($propFilter, $inParamFilter) {
+        [$response, $filters] = $this->filtersReachingTheReportHandler($this->vEventPropFilter($propFilter));
+
+        $prop = $filters['comp-filters'][0]['prop-filters'][0];
+        $textMatch = $inParamFilter ? $prop['param-filters'][0]['text-match'] : $prop['text-match'];
+        $this->assertSame('', $textMatch['value']);
+    }
+
+    function testCalendarTextMatchHoldingAnElementAnswersBadRequest() {
+        [$response, $filters] = $this->filtersReachingTheReportHandler($this->vEventPropFilter(
+            '<C:prop-filter name="SUMMARY"><C:text-match>x<C:is-not-defined/></C:text-match></C:prop-filter>'));
+
+        $this->assertEquals(400, $response->getStatus());
+        $this->assertNull($filters);
+    }
+
+    function testEmptyCardTextMatchReachesTheReportAsTheEmptyString() {
+        [$response, $filters] = $this->filtersReachingTheReportHandler(
+            '<C:addressbook-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><D:prop><D:getetag/></D:prop>'
+            . '<C:filter><C:prop-filter name="FN"><C:text-match/></C:prop-filter>'
+            . '<C:prop-filter name="TEL"><C:param-filter name="TYPE"><C:text-match/></C:param-filter></C:prop-filter>'
+            . '</C:filter></C:addressbook-query>');
+
+        $this->assertSame('', $filters[0]['text-matches'][0]['value']);
+        $this->assertSame('', $filters[1]['param-filters'][0]['text-match']['value']);
+    }
+
+    function testCardTextMatchHoldingAnElementAnswersBadRequest() {
+        [$response, $filters] = $this->filtersReachingTheReportHandler(
+            '<C:addressbook-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><D:prop><D:getetag/></D:prop>'
+            . '<C:filter><C:prop-filter name="FN"><C:text-match>x<C:is-not-defined/></C:text-match></C:prop-filter>'
+            . '</C:filter></C:addressbook-query>');
+
+        $this->assertEquals(400, $response->getStatus());
+        $this->assertNull($filters);
     }
 
     /**

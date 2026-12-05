@@ -119,7 +119,7 @@ expect_not_refused "Origin https://evil.example" "$cid" "${NEGOTIATE[@]}" -H 'Or
 docker rm -f "$cid" >/dev/null
 
 echo "3. KERBEROS_ENABLED=true: a configuration reading \$remote_user before authentication stops the container"
-printf 'map $remote_user $early_user {\n    default $remote_user;\n}\n' > "$KEYTAB_DIR/early_remote_user.conf"
+printf 'map $remote_user $early_user {\n    default "";\n}\n' > "$KEYTAB_DIR/early_remote_user.conf"
 cid=$(docker create "${LABEL[@]}" "${WITHOUT_MONGO[@]}" "${KERBEROS[@]}" "$IMAGE")
 docker cp "$KEYTAB_DIR/dav.keytab" "$cid:/tmp/dav.keytab" >/dev/null
 docker cp "$KEYTAB_DIR/early_remote_user.conf" "$cid:/etc/nginx/conf.d/early_remote_user.conf" >/dev/null

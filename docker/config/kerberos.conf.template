@@ -41,8 +41,9 @@ location = /__krb {
     # in a forged Basic header that nginx cuts at the first ':' to fill
     # $remote_user (bob@CORP.COM:X would reach Sabre as bob@CORP.COM). One '@'
     # and no ':' or '/' also refuses escaped '\@' names, service principals and
-    # the anonymous WELLKNOWN/ANONYMOUS@WELLKNOWN:ANONYMOUS.
-    auth_gss_authorized_principal_regex "^[^:/@]+@[^:/@]+$";
+    # the anonymous WELLKNOWN/ANONYMOUS@WELLKNOWN:ANONYMOUS; \z, unlike $, does
+    # not match before a final newline.
+    auth_gss_authorized_principal_regex "^[^:/@\s]+@[^:/@\s]+\z";
     # Basic stays with Sabre (LDAP), in "location /".
     auth_gss_allow_basic_fallback off;
 

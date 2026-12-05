@@ -161,6 +161,31 @@ class CalendarDataNormalizerTest extends TestCase {
         $this->assertGreaterThanOrEqual($d['firstOccurence'], $d['lastOccurence']);
     }
 
+    public static function seriesStartingAfter2038(): array {
+        return [
+            'COUNT' => ['FREQ=DAILY;COUNT=10', '20400110T110000Z'],
+            'infinite' => ['FREQ=DAILY', CalendarDataNormalizer::OPEN_END],
+            'UNTIL' => ['FREQ=DAILY;UNTIL=20400110T100000Z', '20400110T110000Z'],
+            'walked' => ['FREQ=MONTHLY;BYMONTHDAY=1,15;COUNT=4', '20400215T110000Z'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('seriesStartingAfter2038')]
+    public function testSeriesStartingAfter2038CoversItsLaterInstances(string $rule, string $lastEnd): void {
+        $d = $this->denormalize("BEGIN:VEVENT\r\nUID:far\r\nDTSTAMP:20260101T000000Z\r\n"
+            . "DTSTART:20400101T100000Z\r\nDTEND:20400101T110000Z\r\nRRULE:$rule\r\nEND:VEVENT\r\n");
+
+        $this->assertSame(strtotime('20400101T100000Z'), $d['firstOccurence']);
+        $this->assertSame(strtotime($lastEnd), $d['lastOccurence']);
+    }
+
+    public function testInfiniteSeriesCrossing2038StaysInLaterRanges(): void {
+        $d = $this->denormalize("BEGIN:VEVENT\r\nUID:weekly\r\nDTSTAMP:20260101T000000Z\r\n"
+            . "DTSTART:20260105T080000Z\r\nDTEND:20260105T081500Z\r\nRRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n");
+
+        $this->assertGreaterThan(strtotime('20500101T000000Z'), $d['lastOccurence']);
+    }
+
     public function testSimpleEventWindowIsUnchanged(): void {
         $d = $this->denormalize("BEGIN:VEVENT\r\nUID:simple\r\nDTSTAMP:20260101T000000Z\r\n"
             . "DTSTART:20260515T090000Z\r\nDTEND:20260515T100000Z\r\nEND:VEVENT\r\n");
@@ -243,16 +268,16 @@ class CalendarDataNormalizerTest extends TestCase {
             . "DTSTART:20260105T080000Z\r\nDTEND:20260105T081500Z\r\n"
             . "RRULE:FREQ=DAILY;UNTIL=20371231T080000Z\r\nEND:VEVENT\r\n");
 
-        // Beyond Settings::$maxRecurrences: the walk used to give up at MAX_DATE
+        // Beyond Settings::$maxRecurrences: the walk would give up
         $this->assertSame(strtotime('20371231T081500Z'), $d['lastOccurence']);
     }
 
-    public function testUntilBoundedSeriesBeyondMaxDateIsCappedAtMaxDate(): void {
+    public function testUntilBoundedSeriesBeyond2038EndsAtUntilPlusItsDuration(): void {
         $d = $this->denormalize("BEGIN:VEVENT\r\nUID:far\r\nDTSTAMP:20260101T000000Z\r\n"
             . "DTSTART:20260105T080000Z\r\nDTEND:20260105T081500Z\r\n"
             . "RRULE:FREQ=MONTHLY;UNTIL=20991231T080000Z\r\nEND:VEVENT\r\n");
 
-        $this->assertSame(strtotime(CalendarDataNormalizer::MAX_DATE), $d['lastOccurence']);
+        $this->assertSame(strtotime('20991231T081500Z'), $d['lastOccurence']);
     }
 
     public function testUntilBeforeDtStartStillCoversTheFirstInstance(): void {
@@ -288,12 +313,12 @@ class CalendarDataNormalizerTest extends TestCase {
             . $dates . "END:VEVENT\r\n");
     }
 
-    public function testCountAboveTheExpansionLimitEndsAtMaxDate(): void {
+    public function testCountAboveTheExpansionLimitIsOpenEnded(): void {
         $d = $this->denormalize("BEGIN:VEVENT\r\nUID:count\r\nDTSTAMP:20260101T000000Z\r\n"
             . "DTSTART:20260105T080000Z\r\nDTEND:20260105T081500Z\r\n"
             . "RRULE:FREQ=HOURLY;COUNT=" . (\Sabre\VObject\Settings::$maxRecurrences + 1) . "\r\nEND:VEVENT\r\n");
 
-        $this->assertSame(strtotime(CalendarDataNormalizer::MAX_DATE), $d['lastOccurence']);
+        $this->assertSame(strtotime(CalendarDataNormalizer::OPEN_END), $d['lastOccurence']);
     }
 
     public static function denseSeriesWithTheLimitDisabled(): array {
@@ -313,7 +338,7 @@ class CalendarDataNormalizerTest extends TestCase {
                 . "DTSTART:10150206T100000\r\n" . $rule . "\r\nEND:VEVENT\r\n");
 
             $this->assertLessThan(2, microtime(true) - $started);
-            $this->assertSame(strtotime(CalendarDataNormalizer::MAX_DATE), $d['lastOccurence']);
+            $this->assertSame(strtotime(CalendarDataNormalizer::OPEN_END), $d['lastOccurence']);
         } finally {
             \Sabre\VObject\Settings::$maxRecurrences = $cap;
         }
@@ -323,7 +348,7 @@ class CalendarDataNormalizerTest extends TestCase {
         // Two RRULEs: no COUNT shortcut, the instances are walked.
         return [
             'within the budget' => [3500, '20260422T000000Z'],
-            'beyond the budget' => [3501, CalendarDataNormalizer::MAX_DATE],
+            'beyond the budget' => [3501, CalendarDataNormalizer::OPEN_END],
         ];
     }
 
@@ -461,12 +486,12 @@ class CalendarDataNormalizerTest extends TestCase {
         $this->assertSame($this->walkedEnd($vevent), $this->denormalize($vevent)['lastOccurence']);
     }
 
-    public function testCountBoundedSeriesBeyondMaxDateIsCappedAtMaxDate(): void {
+    public function testCountBoundedSeriesBeyondTheYear9999IsOpenEnded(): void {
         $d = $this->denormalize("BEGIN:VEVENT\r\nUID:far\r\nDTSTAMP:20260101T000000Z\r\n"
             . "DTSTART:20260105T080000Z\r\nDTEND:20260105T081500Z\r\n"
             . "RRULE:FREQ=WEEKLY;INTERVAL=999999999;COUNT=3\r\nEND:VEVENT\r\n");
 
-        $this->assertSame(strtotime(CalendarDataNormalizer::MAX_DATE), $d['lastOccurence']);
+        $this->assertSame(strtotime(CalendarDataNormalizer::OPEN_END), $d['lastOccurence']);
     }
 
     public function testUnexpandableRuleFallsBackToDtStartAndAnOpenEndedWindow(): void {
@@ -481,7 +506,7 @@ class CalendarDataNormalizerTest extends TestCase {
 
         // Every instance is excluded: the iterator cannot be built
         $this->assertSame(strtotime('20260601T090000Z'), $d['firstOccurence']);
-        $this->assertSame(strtotime(CalendarDataNormalizer::MAX_DATE), $d['lastOccurence']);
+        $this->assertSame(strtotime(CalendarDataNormalizer::OPEN_END), $d['lastOccurence']);
     }
 
     private const PUBLIC_MASTER = "BEGIN:VEVENT\r\nUID:c\r\nDTSTAMP:20250101T000000Z\r\n"

@@ -7,6 +7,7 @@ use ESN\CalDAV\Migration\Version0003BackfillRecurringMarker;
 use ESN\CalDAV\Migration\Version0005RecomputePrivateOverrideClassificationAgain;
 use ESN\CalDAV\Migration\Version0006CreateTimeRangeByEndIndex;
 use ESN\CalDAV\Migration\Version0007RemapSharedInstanceSubscriptions;
+use ESN\CalDAV\Migration\Version0008RecomputeRecurringWindowsPast2038;
 use ESN\CardDAV\Migration\Version0001BackfillContactSortFields;
 use ESN\DAV\Migration\Version0004BackfillChangeDates;
 use MongoDB\Collection;
@@ -27,6 +28,7 @@ class MigrationRunner
             5 => new Version0005RecomputePrivateOverrideClassificationAgain(),
             6 => new Version0006CreateTimeRangeByEndIndex(),
             7 => new Version0007RemapSharedInstanceSubscriptions(),
+            8 => new Version0008RecomputeRecurringWindowsPast2038(),
         ];
     }
 

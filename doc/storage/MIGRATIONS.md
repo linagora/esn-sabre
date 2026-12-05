@@ -92,3 +92,15 @@ subscriber may not read keeps serving nothing, and can be removed by the user. S
 no longer has an owner's instance are left untouched. Each update checks that the `source` is unchanged, so concurrent
 DAV writes keep their value. A subscriber who also subscribed to the owner's instance ends up with two subscriptions
 to it.
+
+## Version 8 — Recompute the windows of recurring events past 2038
+
+Upgrades database version `7` to `8`. The `firstoccurence` / `lastoccurence` window of a recurring event used to stop
+at 2038-01-01: an infinite or long series was indexed up to that date, and a series starting after it as its first
+instant only, so time-range calendar-queries past 2038 missed their instances (#985). A series whose end is not
+computed (infinite, beyond the walk budget, unexpandable) now ends at 9999-12-31T23:59:59Z.
+
+Recurring events whose stored `lastoccurence` is at or after 2038-01-01 get their window recomputed. Each update checks
+that `calendardata` is unchanged, so concurrent DAV writes keep their value. Objects that cannot be parsed are logged
+by ID and left untouched.
+

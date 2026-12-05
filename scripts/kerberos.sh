@@ -63,9 +63,11 @@ render_kerberos() {
   grep -Eq '^[[:space:]]*auth_gss_format_full[[:space:]]+on;' "$NGINX_KERBEROS_SERVER_CONF" \
     || fail "nginx Kerberos configuration: auth_gss_format_full on is required"
   # The Debian module takes a $remote_user filled before the access phase (e.g. from a client's Basic header) as a
-  # completed login: no key or variable evaluated before it may read $remote_user.
+  # completed login: only directives evaluated after it (content and log phases) may read $remote_user.
   local early_remote_user
-  early_remote_user=$(grep -rEn '^[[:space:]]*(map|limit_req_zone|limit_conn_zone|set)[[:space:]][^;]*\$remote_user' /etc/nginx 2>/dev/null | head -n 1)
+  early_remote_user=$(grep -rEn '\$remote_user' /etc/nginx 2>/dev/null \
+    | grep -Ev '^[^:]+:[0-9]+:[[:space:]]*(#|(fastcgi_param|proxy_set_header|add_header|log_format)[[:space:]])' \
+    | grep -Ev '^[^:]+\.template:' | head -n 1)
   [ -z "$early_remote_user" ] \
     || fail "nginx configuration reads \$remote_user before authentication, which Kerberos cannot be combined with: $early_remote_user"
   {

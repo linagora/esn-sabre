@@ -166,6 +166,7 @@ class PluginTest extends PluginTestBase {
             'numeric name' => ['{"dav:name":1}'],
             'name with an XML-illegal character' => ['{"dav:name":"Team\\u0001"}'],
             'description with an XML-illegal character' => ['{"carddav:description":"\\u001f"}'],
+            'name with a U+FFFE noncharacter' => ['{"dav:name":"Team\\ufffe"}'],
         ];
     }
 

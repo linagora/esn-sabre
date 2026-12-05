@@ -2589,6 +2589,7 @@ END:VCALENDAR
             'name with an XML-illegal character' => ['dav:name', "My\x01calendar"],
             'description with an XML-illegal character' => ['caldav:description', "\x1f"],
             'color with an XML-illegal character' => ['apple:color', "#fff\x08"],
+            'name with a U+FFFF noncharacter' => ['dav:name', "My\u{FFFF}calendar"],
         ];
     }
 

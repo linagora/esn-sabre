@@ -27,6 +27,8 @@ try {
         throw new MigrationException('Unable to load Sabre database configuration');
     }
     \ESN\Utils\Env::init($config['environment'] ?? null);
+    // Migrations recomputing the windows of recurring events must walk them as the server does.
+    \ESN\CalDAV\RecurrenceExpansionLimit::apply();
     // Only automatic startup honors this switch; explicit operator commands must still run.
     if ($onStartup && !\ESN\Utils\Env::getBoolean('SABRE_MIGRATE_ON_STARTUP', true)) {
         $logger->info('Automatic database migration disabled', ['setting' => 'SABRE_MIGRATE_ON_STARTUP']);

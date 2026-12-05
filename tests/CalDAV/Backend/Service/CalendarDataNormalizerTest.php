@@ -179,6 +179,25 @@ class CalendarDataNormalizerTest extends TestCase {
         $this->assertSame(strtotime($lastEnd), $d['lastOccurence']);
     }
 
+    public static function seriesReachingTheYear9999(): array {
+        return [
+            'UNTIL' => ["DTSTART;VALUE=DATE:99991201\r\nRRULE:FREQ=DAILY;UNTIL=99991231\r\n"],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('seriesReachingTheYear9999')]
+    public function testWindowNeverEndsAfterTheOpenEnd(string $dates): void {
+        $log = ini_set('error_log', '/dev/null');
+        try {
+            $d = $this->denormalize("BEGIN:VEVENT\r\nUID:far\r\nDTSTAMP:20260101T000000Z\r\n" . $dates . "END:VEVENT\r\n");
+        } finally {
+            ini_set('error_log', $log);
+        }
+
+        $this->assertLessThanOrEqual(strtotime(CalendarDataNormalizer::OPEN_END), $d['lastOccurence']);
+        $this->assertGreaterThan(strtotime('99990101T000000Z'), $d['lastOccurence']);
+    }
+
     public function testInfiniteSeriesCrossing2038StaysInLaterRanges(): void {
         $d = $this->denormalize("BEGIN:VEVENT\r\nUID:weekly\r\nDTSTAMP:20260101T000000Z\r\n"
             . "DTSTART:20260105T080000Z\r\nDTEND:20260105T081500Z\r\nRRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n");

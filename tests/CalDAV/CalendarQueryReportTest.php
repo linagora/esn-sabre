@@ -355,6 +355,18 @@ class CalendarQueryReportTest extends \ESN\DAV\ServerMock {
         $this->assertEquals(400, $response->status);
     }
 
+    function testTimeRangeFindsTheLaterInstancesOfASeriesStartingAfter2038() {
+        $this->caldavBackend->createCalendarObject($this->publicCal['id'], 'daily-2040.ics', implode("\r\n", [
+            'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//test//EN',
+            'BEGIN:VEVENT', 'UID:daily-2040', 'DTSTAMP:20261205T000000Z',
+            'DTSTART:20400101T100000Z', 'DTEND:20400101T110000Z', 'RRULE:FREQ=DAILY;COUNT=10',
+            'END:VEVENT', 'END:VCALENDAR', '']));
+        $calendar = '/calendars/54b64eadf6d7d8e41d263e0e/publicCal1/';
+
+        $this->assertContains($calendar . 'daily-2040.ics', $this->reportHrefs($calendar, $this->vEventQuery(
+            '<c:time-range start="20400105T000000Z" end="20400106T000000Z"/>')));
+    }
+
     private function vEventQuery($vEventFilter) {
         return '<?xml version="1.0"?><c:calendar-query xmlns:d="DAV:" xmlns:c="' . self::CALDAV_NS . '">'
             . '<d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">'

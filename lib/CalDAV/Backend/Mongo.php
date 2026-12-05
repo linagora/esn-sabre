@@ -62,7 +62,6 @@ class Mongo extends \Sabre\CalDAV\Backend\AbstractBackend implements
         '{http://calendarserver.org/ns/}subscribed-strip-attachments' => 'stripattachments',
     ];
 
-    const MAX_DATE = '2038-01-01';
     const RESOURCE_CALENDAR_PUBLIC_PRIVILEGE = '{DAV:}read';
 
     function __construct(\MongoDB\Database $db, $schedulingObjectTTLInDays = 0) {

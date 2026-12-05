@@ -50,7 +50,7 @@ class Version0008RecomputeRecurringWindowsPast2038 implements Migration
             $read++;
             try {
                 $denormalized = $normalizer->getDenormalizedData($object['calendardata']);
-            } catch (\Exception $error) {
+            } catch (\Throwable $error) {
                 $skipped++;
                 // Parser messages can contain event contents; log only the object ID.
                 $logger->warning('Skipping calendar object with invalid data', $context + [

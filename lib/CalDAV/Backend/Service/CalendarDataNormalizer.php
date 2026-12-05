@@ -315,7 +315,8 @@ class CalendarDataNormalizer {
             }
 
             return $this->findLastRecurrenceDate($it);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // vobject also throws Error and TypeError on malformed rules, and DateTime past its years.
             return $this->openEndedFallback($component, $e);
         }
     }
@@ -326,10 +327,10 @@ class CalendarDataNormalizer {
      * open-ended so it stays discoverable by time-range queries instead of being lost.
      *
      * @param VObject\Component $component
-     * @param \Exception $e
+     * @param \Throwable $e
      * @return int OPEN_END
      */
-    private function openEndedFallback($component, \Exception $e) {
+    private function openEndedFallback($component, \Throwable $e) {
         error_log('CalendarDataNormalizer: could not expand recurrence for UID '
             . (string) $component->UID . ', falling back to open-ended: ' . $e->getMessage());
 
@@ -382,7 +383,7 @@ class CalendarDataNormalizer {
             $end += self::ONE_DAY;
         }
 
-        return $end;
+        return min($end, self::openEnd());
     }
 
     /**
@@ -565,14 +566,14 @@ class CalendarDataNormalizer {
         $budget = $this->walkBudget();
 
         for ($steps = 0; $it->valid(); $steps++) {
-            if ($steps === $budget) {
+            if ($steps === $budget || $end->getTimeStamp() >= self::openEnd()) {
                 return self::openEnd();
             }
             $end = max($end, $it->getDtStart(), $it->getDtEnd());
             $it->next();
         }
 
-        return $end->getTimeStamp();
+        return min($end->getTimeStamp(), self::openEnd());
     }
 
     /**

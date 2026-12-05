@@ -332,6 +332,29 @@ class CalendarQueryReportTest extends \ESN\DAV\ServerMock {
         ], $extraLines, ['END:VEVENT', 'END:VCALENDAR', ''])));
     }
 
+    function testEmptyTextMatchMatchesEveryValue() {
+        $this->server->addPlugin(new \ESN\DAV\ReportBodyValidationPlugin());
+        $this->caldavBackend->createCalendarObject($this->publicCal['id'], 'meeting.ics', implode("\r\n", [
+            'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//test//EN',
+            'BEGIN:VEVENT', 'UID:meeting', 'DTSTAMP:20260101T000000Z',
+            'DTSTART:20260101T090000Z', 'DTEND:20260101T100000Z', 'SUMMARY:Meeting',
+            'ATTENDEE;PARTSTAT=ACCEPTED:mailto:alice@example.com',
+            'END:VEVENT', 'END:VCALENDAR', '']));
+        $calendar = '/calendars/54b64eadf6d7d8e41d263e0e/publicCal1/';
+        $meeting = $calendar . 'meeting.ics';
+
+        $this->assertContains($meeting, $this->reportHrefs($calendar, $this->vEventQuery(
+            '<c:prop-filter name="ATTENDEE"><c:param-filter name="PARTSTAT"><c:text-match></c:text-match></c:param-filter></c:prop-filter>')));
+        $this->assertContains($meeting, $this->reportHrefs($calendar, $this->vEventQuery(
+            '<c:prop-filter name="SUMMARY"><c:text-match/></c:prop-filter>')));
+        $this->assertNotContains($meeting, $this->reportHrefs($calendar, $this->vEventQuery(
+            '<c:prop-filter name="SUMMARY"><c:text-match negate-condition="yes"/></c:prop-filter>')));
+
+        $response = $this->reportRequest($calendar, $this->vEventQuery(
+            '<c:prop-filter name="SUMMARY"><c:text-match>x<c:is-not-defined/></c:text-match></c:prop-filter>'));
+        $this->assertEquals(400, $response->status);
+    }
+
     private function vEventQuery($vEventFilter) {
         return '<?xml version="1.0"?><c:calendar-query xmlns:d="DAV:" xmlns:c="' . self::CALDAV_NS . '">'
             . '<d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">'

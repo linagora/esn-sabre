@@ -12,7 +12,9 @@ trait ValidatesPropertyTypes {
      * unexpected type. Absent and null values are accepted.
      *
      * apple:order must be an integer (or a string holding an integer), every
-     * other property must be a string.
+     * other property must be a string without the control characters XML 1.0
+     * forbids: these values are written into the multistatus of every user the
+     * collection is listed for, and one such character makes it unparsable.
      *
      * @param mixed $jsonData The decoded JSON object
      * @param string[] $jsonProps The JSON property names to check
@@ -32,6 +34,6 @@ trait ValidatesPropertyTypes {
             return is_int($value) || (is_string($value) && preg_match('/^-?\d+$/', $value) === 1);
         }
 
-        return is_string($value);
+        return is_string($value) && !\ESN\Utils\XmlText::containsIllegalCharacters($value);
     }
 }

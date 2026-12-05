@@ -1328,24 +1328,27 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
     private function getTextValue($row, $key) {
         $value = $this->getValue($row, $key, '');
 
-        return is_scalar($value) ? (string) $value : '';
+        // A row stored before XML-illegal characters were refused must not keep breaking the listings it appears in.
+        return is_scalar($value) ? \ESN\Utils\XmlText::stripIllegalCharacters((string) $value) : '';
     }
 
-    // Scalars stay accepted, as they always were and serialize fine: only arrays and objects break a listing.
+    // Scalars stay accepted, as they always were and serialize fine: only arrays, objects and text holding a
+    // character XML 1.0 forbids break a listing.
     private function nonTextProperties(array $properties) {
         return array_keys(array_filter(
             array_intersect_key($properties, array_flip(self::TEXT_PROPERTIES)),
-            fn($value) => $value !== null && !is_scalar($value)
+            fn($value) => $value !== null && (!is_scalar($value) || \ESN\Utils\XmlText::containsIllegalCharacters($value))
         ));
     }
 
     /**
-     * Every route (XML, JSON) ends here: refuse a display name or description that is an array or
-     * an object, as it would be copied to the sharees and break the listing of their address book home.
+     * Every route (XML, JSON) ends here: refuse a display name or description that is an array, an object or
+     * text with a character XML 1.0 forbids, as it would be copied to the sharees and break the listing of their
+     * address book home.
      */
     private function assertTextValues(array $properties) {
         if ($this->nonTextProperties($properties)) {
-            throw new \Sabre\DAV\Exception\BadRequest('The display name and the description of an address book must be text');
+            throw new \Sabre\DAV\Exception\BadRequest('The display name and the description of an address book must be text valid in XML');
         }
     }
 

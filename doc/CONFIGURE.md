@@ -451,8 +451,9 @@ Operational notes:
    that reads `$remote_user` in a `map`, `set`, `limit_req_zone` or `limit_conn_zone`: the Debian
    SPNEGO module takes a `$remote_user` filled before authentication (from a client's `Basic`
    header) as a completed login. The container refuses to start in both cases.
- - Nginx refuses (`403`) a principal holding `:` or `/` or more than one `@`, anonymous tickets
-   included, before the module hands the name on in a form that `:` would cut short.
+ - Nginx refuses (`403`) a principal holding `:`, whitespace, a `/` in its realm or more than one
+   `@`, anonymous tickets included, before the module hands the name on in a form that `:` would
+   cut short. Sabre refuses service principals (`HTTP/host@REALM`).
 
 ## create the configuration file
 

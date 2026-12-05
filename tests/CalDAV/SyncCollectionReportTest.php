@@ -50,6 +50,17 @@ class SyncCollectionReportTest extends \ESN\DAV\ServerMock {
         $this->assertStringContainsString('valid-sync-token', $response->getBodyAsString());
     }
 
+    function testAnotherUserCannotReadTheChangesOfACalendar() {
+        // Sabre's sync plugin checks no privilege: ESN\DAVACL\Plugin must refuse the report before it runs.
+        $this->authBackend->setAuthTenant(new \ESN\Utils\AuthTenant('54b64eadf6d7d8e41d263e0e', SERVER_MOCK_DOMAIN_ID));
+
+        $response = $this->syncCollection('http://sabre.io/ns/sync/1');
+
+        $this->assertEquals(403, $response->status);
+        $this->assertStringNotContainsString('event1.ics', $response->getBodyAsString());
+        $this->assertStringNotContainsString('sync-token', $response->getBodyAsString());
+    }
+
     function testIssuedSyncTokenListsTheChanges() {
         $response = $this->syncCollection('http://sabre.io/ns/sync/1');
 

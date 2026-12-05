@@ -102,15 +102,7 @@ class CalendarHandler {
     }
 
     private function hasInvalidPropertyValue($jsonData): bool {
-        return $this->hasIllTypedProperty($jsonData, self::WRITABLE_JSON_PROPERTIES)
-            || $this->hasXmlIllegalText($jsonData);
-    }
-
-    private function hasXmlIllegalText($jsonData): bool {
-        $textProps = ['dav:name', 'caldav:description'];
-
-        return !empty(array_filter($textProps, fn($prop) =>
-            \ESN\Utils\XmlText::containsIllegalCharacters($jsonData->$prop ?? null)));
+        return $this->hasIllTypedProperty($jsonData, self::WRITABLE_JSON_PROPERTIES);
     }
 
     private function statusCodeFromUpdateResult($result): int {

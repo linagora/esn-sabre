@@ -164,6 +164,8 @@ class PluginTest extends PluginTestBase {
             'array name' => ['{"dav:name":["x"]}'],
             'object description' => ['{"carddav:description":{"a":1}}'],
             'numeric name' => ['{"dav:name":1}'],
+            'name with an XML-illegal character' => ['{"dav:name":"Team\\u0001"}'],
+            'description with an XML-illegal character' => ['{"carddav:description":"\\u001f"}'],
         ];
     }
 
@@ -905,6 +907,9 @@ class PluginTest extends PluginTestBase {
             'object description' => [['carddav:description' => ['a' => 1]]],
             'array type' => [['type' => ['user']]],
             'numeric state' => [['state' => 1]],
+            'name with an XML-illegal character' => [['dav:name' => "Team\x01"]],
+            'description with an XML-illegal character' => [['carddav:description' => "\x1f"]],
+            'type with an XML-illegal character' => [['type' => "user\x0b"]],
         ];
     }
 
@@ -1348,6 +1353,41 @@ class PluginTest extends PluginTestBase {
         $this->assertSame('', $shared[0]['{DAV:}displayname']);
         $this->assertSame('', $shared[0]['{urn:ietf:params:xml:ns:carddav}addressbook-description']);
     }
+    function testSharingABookWithAStoredXmlIllegalDisplayNameKeepsTheShareeHomeParsable() {
+        // As stored before XML-illegal characters were refused by the JSON API.
+        $this->sabredb->addressbooks->updateOne(
+            ['_id' => new \MongoDB\BSON\ObjectId($this->carddavAddressBook['id'])],
+            ['$set' => ['displayname' => "Team\x01", 'description' => "Desc\x1f"]]
+        );
+        $this->carddavBackend->updateInvites($this->carddavAddressBook['id'], [
+            new \Sabre\DAV\Xml\Element\Sharee([
+                'href' => 'principals/users/' . $this->userTestId2,
+                'principal' => 'principals/users/' . $this->userTestId2,
+                'access' => \Sabre\DAV\Sharing\Plugin::ACCESS_READ,
+                'inviteStatus' => \Sabre\DAV\Sharing\Plugin::INVITE_ACCEPTED,
+            ])
+        ]);
+        $this->server->tree->markDirty('addressbooks');
+        $this->authBackend->setAuthTenant(new AuthTenant($this->userTestId2, SERVER_MOCK_DOMAIN_ID));
+
+        $response = $this->xmlRequest('PROPFIND', '/addressbooks/' . $this->userTestId2 . '/',
+            '<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><D:prop>'
+            . '<D:displayname/><C:addressbook-description/></D:prop></D:propfind>', '1');
+
+        $this->assertEquals(207, $response->status);
+        $multistatus = $this->server->xml->expect('{DAV:}multistatus', $response->getBodyAsString());
+        $this->assertNotEmpty($multistatus);
+        $this->assertStringContainsString('<d:displayname>Team</d:displayname>', $response->getBodyAsString());
+    }
+
+    function testRenamingASharedBookWithAnXmlIllegalCharacterIsRefusedByTheBackend() {
+        $propPatch = new \Sabre\DAV\PropPatch(['{DAV:}displayname' => "Team\x01"]);
+        $this->carddavBackend->updateAddressBook($this->carddavAddressBook['id'], $propPatch);
+
+        $this->assertFalse($propPatch->commit());
+        $this->assertSame(400, $propPatch->getResult()['{DAV:}displayname']);
+    }
+
     function testStoredScalarDisplayNamesAreReadAsTheirText() {
         $principal = 'principals/users/' . $this->userTestId1;
         $this->sabredb->addressbooks->updateOne(

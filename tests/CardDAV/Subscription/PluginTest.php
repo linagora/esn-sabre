@@ -452,4 +452,25 @@ class PluginTest extends \ESN\CardDAV\PluginTestBase {
         $this->assertEquals('subscription tested', $subscriptions[0]['{DAV:}displayname']);
         $this->assertEquals('description updated', $subscriptions[0]['{urn:ietf:params:xml:ns:carddav}addressbook-description']);
     }
+
+    function testPropPatchSubscriptionAddressBookRejectsXmlIllegalName() {
+        $this->carddavBackend->createSubscription(
+            'principals/users/' . $this->userTestId1,
+            'subscription1',
+            [
+                '{DAV:}displayname' => 'Subscription 1',
+                '{http://open-paas.org/contacts}source' => new \Sabre\DAV\Xml\Property\Href('addressbooks/' . $this->userTestId2 . '/user2book1', false)
+            ]
+        );
+
+        $response = $this->makeRequest(
+          'PROPPATCH',
+          '/addressbooks/' . $this->userTestId1 . '/subscription1.json',
+          ['dav:name' => "Subscription\x01"]
+        );
+
+        $this->assertEquals(400, $response->status);
+        $subscriptions = $this->carddavBackend->getSubscriptionsForUser($this->cal['principaluri']);
+        $this->assertEquals('Subscription 1', $subscriptions[0]['{DAV:}displayname']);
+    }
 }

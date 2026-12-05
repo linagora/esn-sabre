@@ -662,15 +662,22 @@ class Plugin extends \ESN\JSON\BasePlugin {
     }
 
     /**
-     * These address book properties are stored as given: any other value than a string, e.g. an array, would make the
-     * XML serialization of every PROPFIND listing the address book fail.
+     * These address book properties are stored as given: any other value than a string, e.g. an array, or a string
+     * holding a control character XML 1.0 forbids, would make the XML serialization of every PROPFIND listing the
+     * address book fail, the sharees' included.
      *
-     * @throws BadRequest when one of the given properties is set to neither a string nor null
+     * @throws BadRequest when one of the given properties is set to neither such a string nor null
      */
     private function assertTextProperties($jsonData, array $names): void {
         foreach ($names as $name) {
-            if (isset($jsonData->{$name}) && !is_string($jsonData->{$name})) {
+            if (!isset($jsonData->{$name})) {
+                continue;
+            }
+            if (!is_string($jsonData->{$name})) {
                 throw new BadRequest($name . ' must be a string');
+            }
+            if (\ESN\Utils\XmlText::containsIllegalCharacters($jsonData->{$name})) {
+                throw new BadRequest($name . ' contains characters not allowed in XML');
             }
         }
     }

@@ -2586,6 +2586,9 @@ END:VCALENDAR
             'boolean color' => ['apple:color', true],
             'object order' => ['apple:order', new \stdClass()],
             'non numeric order' => ['apple:order', 'first'],
+            'name with an XML-illegal character' => ['dav:name', "My\x01calendar"],
+            'description with an XML-illegal character' => ['caldav:description', "\x1f"],
+            'color with an XML-illegal character' => ['apple:color', "#fff\x08"],
         ];
     }
 
@@ -2627,6 +2630,28 @@ END:VCALENDAR
         $response = $this->makeRequest('POST', '/calendars/54b64eadf6d7d8e41d263e0f.json', [
             'id' => 'ID',
             'dav:name' => [],
+            'calendarserver:source' => [
+                'href' => '/calendars/54b64eadf6d7d8e41d263e0e/publicCal1.json'
+            ]
+        ]);
+
+        $this->assertEquals(400, $response->status);
+        $this->assertCount(1, $this->caldavBackend->getSubscriptionsForUser($this->cal['principaluri']));
+    }
+
+    function testPatchSubscriptionRejectsXmlIllegalName() {
+        $subscriptionsBefore = $this->caldavBackend->getSubscriptionsForUser($this->cal['principaluri']);
+
+        $response = $this->makeRequest('PROPPATCH', '/calendars/54b64eadf6d7d8e41d263e0f/subscription1.json', [ 'dav:name' => "Sub\x01" ]);
+
+        $this->assertEquals(400, $response->status);
+        $this->assertEquals($subscriptionsBefore, $this->caldavBackend->getSubscriptionsForUser($this->cal['principaluri']));
+    }
+
+    function testCreateSubscriptionRejectsXmlIllegalName() {
+        $response = $this->makeRequest('POST', '/calendars/54b64eadf6d7d8e41d263e0f.json', [
+            'id' => 'ID',
+            'dav:name' => "Sub\x01",
             'calendarserver:source' => [
                 'href' => '/calendars/54b64eadf6d7d8e41d263e0e/publicCal1.json'
             ]
@@ -2835,6 +2860,8 @@ END:VCALENDAR
         return [
             'boolean common-name' => ['common-name', true],
             'object summary' => ['summary', new \stdClass()],
+            'common-name with an XML-illegal character' => ['common-name', "John\x01"],
+            'summary with an XML-illegal character' => ['summary', "\x1f"],
         ];
     }
 

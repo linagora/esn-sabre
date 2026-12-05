@@ -33,8 +33,16 @@ location = /__krb {
     auth_gss_keytab ${KERBEROS_KEYTAB};
     auth_gss_service_name ${NGINX_KERBEROS_SERVICE};
     auth_gss_realm ${NGINX_KERBEROS_REALM};
-    # Keep "@REALM": Sabre maps the realm to a mail domain.
+    # Keep "@REALM": Sabre maps the realm to a mail domain. Off, the module strips
+    # any realm that merely starts with this one (alice@CORP.COM.EVIL -> alice).
+    # scripts/kerberos.sh refuses to start without it.
     auth_gss_format_full on;
+    # Checked on the principal the ticket proves, before the module hands it on
+    # in a forged Basic header that nginx cuts at the first ':' to fill
+    # $remote_user (bob@CORP.COM:X would reach Sabre as bob@CORP.COM). One '@'
+    # and no ':' or '/' also refuses escaped '\@' names, service principals and
+    # the anonymous WELLKNOWN/ANONYMOUS@WELLKNOWN:ANONYMOUS.
+    auth_gss_authorized_principal_regex "^[^:/@]+@[^:/@]+$";
     # Basic stays with Sabre (LDAP), in "location /".
     auth_gss_allow_basic_fallback off;
 
@@ -52,7 +60,11 @@ location = /__krb {
     # Once the ticket is accepted, the module replaces Authorization with a
     # bogus Basic header carrying the principal: never let it reach Sabre.
     fastcgi_param HTTP_AUTHORIZATION "";
-    # Only reached after auth_gss accepted the ticket.
+    # Only reached after auth_gss accepted the ticket. $remote_user must not be
+    # read before the access phase here (map, set, limit_req_zone and
+    # limit_conn_zone keys): the Debian module takes a $remote_user already
+    # filled, e.g. from a client's Basic header, as a completed login.
+    # scripts/kerberos.sh refuses to start when such a key uses it.
     fastcgi_param KRB5_PRINCIPAL $remote_user;
     fastcgi_read_timeout 120s;
 }

@@ -61,6 +61,128 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
  - A resource listed under both of its addresses (`<id>@<domain>` and its custom address) in an event no longer gets the answer of one line stored on the other and then read back as the administrators' decision: the resource participation guard now follows the resource principal rather than the exact address of the delivery
  - A reply from an attendee listed under two addresses of an event (e.g. a resource with its custom address, or a user with several e-mails) is no longer propagated back to the replier's other address, which could deliver a request into the replier's own copy while its `PUT` was still in progress (#922)
  - A `config.json` mounted read-only no longer prevents the container from starting: it is kept as is, the temporary `config.json` is removed when a start fails, and the whole file is read from `SABRE_CONFIG`. The generated `config.json` is now readable by root and `www-data` only (#934)
+ - A `sync-collection` with a `DAV:limit` no longer makes the client silently miss the changes past the page: a truncated page now carries the sync token of the first change left out and the collection is answered `507`, so the client asks for the next page (RFC 6578 section 3.6) (#968)
+ - A REPORT whose body holds a `<D:principal>` with an empty `<D:href/>` is answered `400` instead of `500` (#970, #971)
+ - The ICS export of a calendar keeps the time zone each event is read in when an object defines a `TZID` several times, uses a `TZID` renamed by the export, or uses one without a `VTIMEZONE` of its own, instead of reading those events at another time (#974, #975, #976)
+ - Expanding a single event whose calendar holds a calendar-level property named `VEVENT` is no longer answered `500` (#973, #977)
+ - A control character (or U+FFFE / U+FFFF) in the name or description of an address book, in the name or color of a CalDAV or CardDAV subscription, or in the common name or summary of a calendar sharee is now refused, instead of making the PROPFIND of the sharees unparsable. Values already stored are cleaned when read
+ - A `calendar-query` or `addressbook-query` with an empty `text-match` matches every value instead of being answered `500`; a `text-match` holding elements is answered `400` (#984)
+ - Recurring events starting or running past 2038 are found again by `calendar-query` time ranges: their indexed time window was cut at 2038-01-01, and now ends at the actual end of the series, or at 9999-12-31 when it has none. Migration 8 recomputes the windows of the stored events (#985)
+
+### Security
+
+ - Fix users enumerating the event UIDs stored in someone else's calendars through the JSON REPORT on a calendar home: the `uid` must now be a non-empty string (`400` otherwise), and an event the user cannot read answers `404` like a missing one (#821)
+ - Fix a team calendar member taking over another member's personal event: an organizer handover is no longer accepted from a copy of the event in a team calendar that reuses its UID (#819)
+ - Fix a team calendar member taking over another member's event by rewriting the UID of an older object of the team calendar: a `PUT` that changes the UID of a team calendar object is now refused, and the team calendar UID guards also apply to tasks (`VTODO`) and journals (`VJOURNAL`), which could change their UID or reuse one already held in the calendar (#919, #924)
+ - Fix a sharee subscribing to their own shared instance of a calendar (`calendars/<sharee>/<instanceUri>`) and reading the owner's PRIVATE and CONFIDENTIAL events in full through the subscription, even after their share was downgraded to free-busy: such a subscription is now refused (GHSA-g357-w92v-552m)
+ - Stop serving the source of a calendar subscription to a subscriber who can no longer read it: a sharee whose share was revoked or declined, or a former team calendar member, no longer reads the source through an existing subscription (GET, calendar-query, multiget, sync-collection, JSON REPORT) (#820, #824, #825)
+ - Stop sending the real-time event messages (`calendar:event:*`) of a calendar to a subscriber who can no longer read it, as the read path of the subscription already does: nothing once the calendar is unpublished, the share is removed or declined, the free/busy skeleton when only a free/busy share is left. Unpublishing a calendar through a delegated instance now deletes the subscriptions to the owner's instance, as unpublishing it through the owner's instance does (#963)
+ - Fix a small well-formed XML body with an empty `<D:prop></D:prop>` (PROPPATCH, MKCOL, ...) holding a PHP worker forever
+ - Only the owner and their delegates can read a scheduling inbox: any authenticated user could run a `calendar-query` REPORT on another user's inbox and learn what the invitations it holds contain, one filter at a time. Delivering invitations and free/busy lookups are unchanged
+ - Kerberos: principals that the SPNEGO module would hand on altered to the application (cut at a `:`, ending in a newline, or with a realm that only starts with the configured one) are refused, and nginx refuses to start without `auth_gss_format_full` on, or with a configuration that reads `$remote_user` before the SPNEGO module runs
+
+## [2.6.1] - 2026-12-04
+
+### Changed
+
+ - **Behaviour change**: the scheduling inbox items (`schedulingobjects`) expire after 56 days again by default, instead of the 7 days introduced in 2.5.0.7, when `database.schedulingObjectTTLInDays` is absent or null. A deployment that went through 2.5.0.7 with the default has its TTL index set back to 56 days at startup. Set `database.schedulingObjectTTLInDays` explicitly to keep a shorter retention (e.g. `7`)
+
+## [2.6.0] - 2026-12-03
+
+### Performance
+
+ - Saving a recurring event bounded by a simple `COUNT` (e.g. daily or weekly without `BY` parts) no longer walks all its instances to store its time window (#965, #966)
+
+### Bug Fixes
+
+ - One stored object that no longer parses (components nested 16 levels or more deep) no longer makes the time-range REPORTs, the jCal REPORT, the JSON listing and the ICS and text exports of its whole calendar fail: the object is skipped instead (#962)
+
+### Security
+
+ - A subscriber who may no longer read the source calendar (unpublished through a delegate's instance, share removed or declined, or lowered to free/busy) no longer receives the full events of the source in real-time notifications (#964)
+
+## [2.6.0-rc1] - 2026-12-02
+
+### Upgrade instructions
+
+ - The production and test images now load their opcache configuration after Debian's (`15-opcache.ini`), so the tracing JIT (`opcache.jit=1255`) is actually enabled; it was silently off before. Deployments that mount their own opcache configuration should check that it still applies (#950)
+
+### Changed
+
+ - Event messages published for real-time consumers now carry the `syncToken` of the calendar holding the event, so that an event deleted then recreated at the same path with the same content is no longer mistaken for a redelivery of the first one (#944)
+
+### Performance
+
+ - A time-range JSON REPORT no longer expands non-recurring events, which are normalized in place, and parses their `DTSTART` and `DTEND` only once (#952, #957)
+ - The user and the domain of the current principal are read once per request instead of up to four times (#953)
+
+### Fixed
+
+ - The JIT of PHP is now enabled in the production and test images: Debian's `opcache.jit=off` no longer overrides the setting (#950)
+
+### Security
+
+ - PRIVATE and CONFIDENTIAL events of a team calendar are no longer served in full to other users reading a member's instance of a public team calendar (GET, PROPFIND, REPORT, JSON listing, export), nor overwritable by them when the public right is write
+ - PRIVATE and CONFIDENTIAL events are reduced in the real-time messages (`event`, `rawEvent`, `old_event`) sent to subscribers of a calendar readable through its public right
+
+## [2.5.0.10] - 2026-11-30
+
+### New Features
+
+ - The event messages (`calendar:event:created`, `calendar:event:updated`, ...) carry the `syncToken` of the calendar holding the event, next to its `etag`, as the contact messages already do. The etag depends on the content only: the sync token lets a consumer tell an event deleted then recreated with the same content from a redelivered message. See [doc/storage/RABBITMQ.md](doc/storage/RABBITMQ.md#caldav--calendar-events)
+ - ISSUE-931 Technical tokens can replace the `domain-members` ACL through the standard WebDAV `ACL` method, without deleting cards. An empty ACL removes ordinary member access while domain administrators retain access and backend synchronization continues. See [the API documentation](doc/DOMAIN-MEMBERS.md#acl-addressbooksdomainiddomain-members) (#931)
+ - ISSUE-844 The PHP-FPM pool logs slow requests to the container log (`executing too slow`, by default after `PHP_FPM_SLOWLOG_TIMEOUT=5s`; `off` disables it). The backtrace and the `slow requests` counter need the `SYS_PTRACE` capability. A dedicated pool serves the FPM `/status` and `/ping` pages, so they still answer when every worker is busy. Nginx serves them on `PHP_FPM_STATUS_LISTEN` (default `127.0.0.1:8081`, never port 80). See [doc/CONFIGURE.md](doc/CONFIGURE.md#php-fpm-slow-log-and-status-page) (#844)
+ - ISSUE-437 Expose video conference links through the standard RFC 7986 `CONFERENCE` property — events carrying `X-OPENPAAS-VIDEOCONFERENCE` are decorated upon `PUT` (and upon iTIP delivery) so that external clients (Apple Calendar, iOS, Outlook, ...) display a join button. `X-OPENPAAS-VIDEOCONFERENCE` is kept for Twake clients, and is conversely derived from the `CONFERENCE` property of events created by external clients (#437)
+ - Every runtime setting can now be configured from `config.json` instead of the process environment. The `environment` section of `config.json` takes precedence, the process environment is still honoured as a fallback, and the built-in default applies last, so existing deployments keep working untouched. `scripts/generate_config.sh` materializes the whole section, `config.json.default` lists every key with its default value, and [doc/CONFIGURE.md](doc/CONFIGURE.md) documents all of them.
+ - Nginx rate limiting: `X-Forwarded-For` is trusted by default to key the limit on the client IP; `NGINX_TRUSTED_PROXIES` can restrict which peers may supply it, `NGINX_TRUSTED_CLIENTS_CIDR` exempts trusted clients such as the Twake Calendar side service, `NGINX_RATE_LIMIT=off` disables rate limiting, and `NGINX_RATE_LIMIT_STATUS` sets the rejection status. Invalid values stop the container at startup. See [doc/CONFIGURE.md](doc/CONFIGURE.md#nginx-rate-limiting)
+ - ISSUE-536 The recurrence expansion limit is configurable through `SABRE_MAX_RECURRENCES` (default `3500`, negative disables it), so that long-running recurring series still return their occurrences in recent time ranges. See [doc/CONFIGURE.md](doc/CONFIGURE.md#recurrence-expansion) (#536)
+ - ISSUE-425 Auto-provision users upon a DAV request — when an LDAP or impersonated user authenticates successfully but has no entry in the `users` collection yet, the entry is created on the fly (following the twake-calendar-side-service document format) instead of returning a `401`. Gated by the `AUTO_PROVISION` env var (default `true`). Needed upon migrations (#425)
+
+### Performance
+
+ - ISSUE-869 The scheduling inbox items (`schedulingobjects`, a full copy of the event per invitation and meeting update received) now expire after 7 days instead of 56 by default (`database.schedulingObjectTTLInDays`), an estimated 10% of the MongoDB data. Startup applies a changed TTL to the existing index with `collMod`, instead of failing on `IndexOptionsConflict`. Add the missing `schedulingobjects { principaluri, uri }` index: the inbox item lookups and deletions were collection scans (#869)
+ - ISSUE-868 The `calendarchanges` and `addressbookchanges` sync logs no longer grow forever: their rows are dated and `scripts/prune-change-logs.php` deletes the ones older than `calendarChangesRetentionInDays` / `addressBookChangesRetentionInDays` days (`database` section of `config.json`, default `90`, `0` disables pruning). It runs in the background at startup (`SABRE_PRUNE_CHANGES_ON_STARTUP`, default `true`) and can be run periodically. Pruning goes by sync token and raises a `prunedsynctoken` watermark on the calendar / address book before deleting: a client whose sync token is below it gets a `403` `DAV:valid-sync-token` and resyncs from scratch (RFC 6578 section 3.2). Migration 4 dates the existing rows from their `_id`. Deleting an address book now also deletes its changes. See [doc/storage/MONGO.md](doc/storage/MONGO.md#calendarchanges) (#868)
+ - ISSUE-842 A request on one event no longer reads it from MongoDB once per `nodeExists` check (ACL check, `PUT` create-or-update choice, every realtime message): the existence check now resolves the node through the tree cache. A `GET` of an event goes from 2 `calendarobjects` reads down to 1, a `PUT` update from 4 down to 1 (#842)
+ - Listing a calendar (PROPFIND `Depth: 1`, `sync-collection`, `calendar-multiget`) no longer reads the calendar sharing state from MongoDB once per event: the child ACL is computed once per listing. On a 3000 event calendar, a PROPFIND `Depth: 1` goes from 21014 MongoDB commands (~5 s) down to 21 (~50 ms).
+ - Same for address books: listing the cards of an address book no longer reads its public right and sharees once per card, and checking that a card exists no longer computes its ACL. On a 3000 card address book, a PROPFIND `Depth: 1` goes from 6018 MongoDB commands down to 20, an `addressbook-multiget` of 500 cards from 2508 down to 510.
+ - The read access check of `calendar-multiget` and `addressbook-multiget` REPORTs looks up the requested hrefs in one query per collection instead of one query per href. A `calendar-multiget` of 500 events goes from 4004 MongoDB commands (~1 s) down to 20 (~60 ms), an `addressbook-multiget` of 500 cards down to 14.
+ - Multi-get lookups of calendar objects and cards query at most 512 URIs at a time, so that a request carrying thousands of hrefs does not turn into a single query that could hit the database timeout.
+ - MongoDB indexes are created once when the container starts (`scripts/create-indexes.php`) instead of on every HTTP request, which sent 14 `createIndexes` commands per request. The `SHOULD_CREATE_INDEX` setting is removed.
+ - Add the missing MongoDB indexes: `calendarinstances { calendarid, share_href }` (the sharees and public right lookups of a calendar were collection scans), `sharedaddressbooks { addressbookid, share_href }` and `{ principaluri }`, `addressbooksubscriptions { principaluri }` and `{ source }`. Drop the redundant `calendarobjects { calendarid }` and `cards { addressbookid }`, covered by the `{ calendarid, uri }` and `{ addressbookid, uri }` indexes.
+
+   Upgrade: the new indexes are created at startup. To drop the redundant ones, or if index creation fails at startup, run the `mongosh` script from [doc/storage/MONGO.md](doc/storage/MONGO.md#index-creation).
+ - Real-time notifications convert each shared event to jCal once per write instead of once per message, which speeds up writes on events with many attendees or subscribers (#860)
+ - A VALARM time-range `calendar-query` no longer evaluates every past instance of a long-running recurring event, only those whose reminders can fall in the range (#861)
+ - Saving a recurring event bounded by an `UNTIL` no longer walks all its instances to store its time window, which for a long series also hit the recurrence limit and logged an error (#862, #863)
+ - The calendar ICS export resolves a time zone definition only when its text has not been seen yet in the export, which speeds up the export of large calendars (#864)
+
+### Changes
+
+ - **Behaviour change**: MongoDB index creation at container startup is retried (`MONGO_INDEX_CREATION_ATTEMPTS`, default `30`, every `MONGO_INDEX_CREATION_RETRY_DELAY` seconds, default `2`) and the container refuses to start when it still fails, instead of starting silently without any index, where every query is a collection scan. Set `MONGO_INDEX_CREATION_REQUIRED=false` to start anyway (with an `ERROR` log). See [doc/storage/MONGO.md](doc/storage/MONGO.md#index-creation) (#834)
+ - **Behaviour change**: an LDAP infrastructure failure during Basic authentication (server down or unreachable, timeout, server busy/unavailable, service account bind failure, failing search) is now answered `503 Service Unavailable` instead of `401`, so that an outage is no longer mistaken for bad credentials. Only an answer of the directory about the credentials keeps returning `401`. LDAP operations now time out after `LDAP_TIMEOUT` seconds (default `5`) instead of hanging
+ - **Behaviour change**: requests rejected by the Nginx rate limit are now answered `429 Too Many Requests` with `Retry-After: 1` and the CORS headers, instead of `503 Service Unavailable`. Clients and monitoring that treat 503 as a rate-limit signal must be updated, or set `NGINX_RATE_LIMIT_STATUS=503` to keep the previous status
+
+### Bug Fixes
+
+ - The bulk free/busy route (`POST /calendars/freebusy`) accepts an optional `timezone` (IANA identifier, `400` when unknown) in which floating dates and times are read. All-day events used to be reported busy from UTC midnight to UTC midnight, so that a booking page offered the first hours of a Paris owner's day off (linagora/twake-calendar-side-service#1200). Without `timezone`, UTC is used as before
+ - Sharees (read, read-write, administration) can read the owner's calendar again (`calendarserver:delegatedsource`, e.g. `REPORT /calendars/{ownerId}/{calendarId}.json`): since #411 enforces `{DAV:}read` on JSON REPORTs, they got `403`. The owner's calendar and its events now grant `{DAV:}read`, and only read, to these sharees. PRIVATE / CONFIDENTIAL events stay anonymized for them. Free-busy sharees, declined and revoked shares and other users still get `403`
+ - Deleting a calendar now deletes its events. They were left behind in `calendarobjects` because the deletion filtered on an `ObjectId` while the calendar id is stored as a string there. Existing orphans can be listed with `db.calendarobjects.aggregate([{ $lookup: { from: "calendars", let: { id: "$calendarid" }, pipeline: [{ $match: { $expr: { $eq: [{ $toString: "$_id" }, "$$id"] } } }], as: "c" } }, { $match: { c: [] } }, { $count: "orphans" }])`.
+ - ISSUE-699 Expanding a single event over a time range (`REPORT` with `match.start` / `match.end` on an event) is answered `422` instead of `500` when the series generates more occurrences than `SABRE_MAX_RECURRENCES` before reaching the range, e.g. an open-ended daily event that started more than ten years before (#699)
+ - ISSUE-404 Fix duplicated `DAV`/`X-Sabre-Version` headers in DAV responses — the nginx capability headers are now only emitted for the OPTIONS short-circuit, letting Sabre emit them once (with consistent casing) for proxied responses (#404)
+ - ISSUE-800 ACL, MKCOL, MKCALENDAR and XML POST requests whose body holds a `<D:principal>` with an empty or blank `<D:href>` are answered `400` instead of `500` (#803)
+ - ISSUE-801 Tighten the attendee-change guard on scheduling: an attendee can no longer move every occurrence of an event by rewriting only the `VTIMEZONE` definition (`X-LIC-LOCATION` or its observances) behind a `TZID`; the resolved start and end instants are now compared (#802)
+ - ISSUE-799 A new answer of a participant whose stored e-mail address contains upper-case letters is now propagated to the future overrides of the series (#804)
+ - ISSUE-807 Updating a calendar object without any `VEVENT` (e.g. a task) no longer fails with a `500` (#808)
+ - A JSON calendar ACL request whose `public_right` is not a string (e.g. `[]` or `{}`) is answered `400` instead of `500` (#816)
+ - A team calendar event with a blank or falsy `ORGANIZER` (empty, `0`) is now refused when it has attendees, instead of being accepted and sending invitations with an empty organizer (#817)
+ - An ACL request whose ACE principal `<D:href>` is falsy (e.g. `0`) is answered `400` instead of `500` (#818)
+ - The single event JSON REPORT answers `422` with the parser message instead of `500` when a stored recurrence rule cannot be expanded, e.g. an RRULE with `WKST=2` delivered through iTIP (#873)
+ - A browser or proxy cache no longer serves the vCard or iCalendar text for a jCard or jCal request on the same card or event: responses now `Vary` on `Accept`, jCard and jCal carry their own `ETag`, and `If-None-Match` is evaluated against it (#854)
+ - Saving a recurring event bounded by a `COUNT` no longer holds the request for tens of seconds or more when `SABRE_MAX_RECURRENCES` is negative: the computation of its stored time window is now bounded
+ - ISSUE-920 Subscriptions stored with a shared instance of a calendar as their source (`calendars/<sharee>/<instanceUri>`), refused since GHSA-g357-w92v-552m, no longer serve nothing silently: migration 7 points them to the owner's instance of the calendar, whose access rules then apply. See [doc/storage/MIGRATIONS.md](doc/storage/MIGRATIONS.md#version-7--remap-the-subscriptions-to-a-shared-instance-of-a-calendar) (#920)
+ - A resource listed under both of its addresses (`<id>@<domain>` and its custom address) in an event no longer gets the answer of one line stored on the other and then read back as the administrators' decision: the resource participation guard now follows the resource principal rather than the exact address of the delivery
+ - A reply from an attendee listed under two addresses of an event (e.g. a resource with its custom address, or a user with several e-mails) is no longer propagated back to the replier's other address, which could deliver a request into the replier's own copy while its `PUT` was still in progress (#922)
+ - A `config.json` mounted read-only no longer prevents the container from starting: it is kept as is, the temporary `config.json` is removed when a start fails, and the whole file is read from `SABRE_CONFIG`. The generated `config.json` is now readable by root and `www-data` only (#934)
 
 ### Security
 

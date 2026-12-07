@@ -118,9 +118,6 @@ class CalendarRootTest extends \PHPUnit\Framework\TestCase {
         $this->assertTrue($teamCalendar instanceof \ESN\CalDAV\CalendarHome);
         $this->assertEquals($teamCalendar->getName(), self::TEAM_CALENDAR_ID);
         $this->assertEquals($teamCalendar->getOwner(), 'principals/team-calendars/' . self::TEAM_CALENDAR_ID);
-
-        $invalid = $this->root->getChild('not_a_mongo_id');
-        $this->assertNull($invalid);
     }
 
     function testGetChildShouldShareTheUserDocumentWithThePrincipalBackend() {

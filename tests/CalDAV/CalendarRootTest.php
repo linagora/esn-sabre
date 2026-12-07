@@ -215,4 +215,9 @@ class CalendarRootTest extends \PHPUnit\Framework\TestCase {
         $this->expectException(\Sabre\DAV\Exception\NotFound::class);
         $this->root->getChild('54313fcc398fef406b0041b2');
     }
+
+    function testGetChildShouldReportNotFoundForANameThatIsNotAnObjectId() {
+        $this->expectException(\Sabre\DAV\Exception\NotFound::class);
+        $this->root->getChild('b2bf7171-4b00-3b02-a23f-f6295f346167');
+    }
 }

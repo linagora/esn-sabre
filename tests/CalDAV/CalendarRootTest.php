@@ -118,9 +118,6 @@ class CalendarRootTest extends \PHPUnit\Framework\TestCase {
         $this->assertTrue($teamCalendar instanceof \ESN\CalDAV\CalendarHome);
         $this->assertEquals($teamCalendar->getName(), self::TEAM_CALENDAR_ID);
         $this->assertEquals($teamCalendar->getOwner(), 'principals/team-calendars/' . self::TEAM_CALENDAR_ID);
-
-        $invalid = $this->root->getChild('not_a_mongo_id');
-        $this->assertNull($invalid);
     }
 
     function testGetChildShouldShareTheUserDocumentWithThePrincipalBackend() {
@@ -214,5 +211,10 @@ class CalendarRootTest extends \PHPUnit\Framework\TestCase {
     function testGetChildNotFound() {
         $this->expectException(\Sabre\DAV\Exception\NotFound::class);
         $this->root->getChild('54313fcc398fef406b0041b2');
+    }
+
+    function testGetChildShouldReportNotFoundForANameThatIsNotAnObjectId() {
+        $this->expectException(\Sabre\DAV\Exception\NotFound::class);
+        $this->root->getChild('b2bf7171-4b00-3b02-a23f-f6295f346167');
     }
 }

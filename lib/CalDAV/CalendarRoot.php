@@ -68,7 +68,7 @@ class CalendarRoot extends \Sabre\DAV\Collection {
         try {
             $mongoName = new \MongoDB\BSON\ObjectId($name);
         } catch (\MongoDB\Driver\Exception\Exception $e) {
-            return null;
+            throw $this->principalNotFound($name);
         }
 
         $res = $this->findPrincipalDocument('users', $mongoName, ['domains.domain_id' => 1]);
@@ -108,7 +108,11 @@ class CalendarRoot extends \Sabre\DAV\Collection {
             return new CalendarHome($this->caldavBackend, $principal);
         }
 
-        throw new \Sabre\DAV\Exception\NotFound('Principal with name ' . $name . ' not found');
+        throw $this->principalNotFound($name);
+    }
+
+    private function principalNotFound(string $name): \Sabre\DAV\Exception\NotFound {
+        return new \Sabre\DAV\Exception\NotFound('Principal with name ' . $name . ' not found');
     }
 
     /**

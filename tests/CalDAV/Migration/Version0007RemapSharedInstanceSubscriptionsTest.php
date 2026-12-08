@@ -56,7 +56,7 @@ class Version0007RemapSharedInstanceSubscriptionsTest extends TestCase
         (new MigrationRunner($this->database, $this->logger))->run();
 
         $this->assertSame('calendars/' . self::OWNER . '/events', $this->storedSource('shared'));
-        $this->assertSame(8, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
+        $this->assertSame(9, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
         $this->assertTrue($this->logs->hasInfoThatContains('Shared instance subscription remapping completed'));
         $this->assertFalse($this->logs->hasErrorRecords());
     }

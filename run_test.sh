@@ -1,10 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# NO MERGE: run the integration tests from the paired PR until it is merged.
-# https://github.com/linagora/twake-calendar-integration-tests/pull/458
-INTEGRATION_TEST_REPO="${INTEGRATION_TEST_REPO:-https://github.com/minnguyen27/twake-calendar-integration-tests.git}"
-INTEGRATION_TEST_BRANCH="${INTEGRATION_TEST_BRANCH:-issue-958-contacts-by-any-email}"
+# Default to linagora/master; override these to test a fork or another branch.
+INTEGRATION_TEST_REPO="${INTEGRATION_TEST_REPO:-https://github.com/linagora/twake-calendar-integration-tests.git}"
+INTEGRATION_TEST_BRANCH="${INTEGRATION_TEST_BRANCH:-master}"
 
 # Usage: ./run_test.sh [--filter=TestClassName] [--skip-java] [--skip-php] [--skip-nginx] [--skip-build] [--java-sequential]
 # Examples:

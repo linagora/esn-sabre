@@ -196,14 +196,24 @@ class EventRealTimePluginTest extends \PHPUnit\Framework\TestCase {
     }
 
     function testCreateFileEvent() {
-        $calendarInfo = [
-            'uri' => 'calendars/456456/123123',
-            'id' => '123123',
-            'principaluri' => 'principals/users/456456'
-        ];
+        $parent = $this->sharedCalendar();
+        $server = new \Sabre\DAV\Server([
+            new \Sabre\DAV\SimpleCollection("calendars", [
+                $parent
+            ])
+        ]);
 
-        $parent = new \ESN\CalDAV\SharedCalendar(new \Sabre\CalDAV\SharedCalendar(new \ESN\CalDAV\CalDAVBackendMock(), $calendarInfo));
+        $plugin = $this->getPlugin($server);
+        $client = $plugin->getClient();
+        $ical = self::withAlarm($this->icalData);
 
+        $this->assertTrue($server->emit('beforeCreateFile', ["calendars/456456/123123/uid.ics", &$ical, $parent, &$modified]));
+        $this->assertTrue($server->emit('afterCreateFile', ["/calendars/456456/123123/uid.ics", $parent]));
+        $this->assertSame('calendar:event:alarm:created', $client->topic);
+    }
+
+    function testCreateFileEventWithoutAlarmPublishesNoAlarmMessage() {
+        $parent = $this->sharedCalendar();
         $server = new \Sabre\DAV\Server([
             new \Sabre\DAV\SimpleCollection("calendars", [
                 $parent
@@ -215,7 +225,87 @@ class EventRealTimePluginTest extends \PHPUnit\Framework\TestCase {
 
         $this->assertTrue($server->emit('beforeCreateFile', ["calendars/456456/123123/uid.ics", &$this->icalData, $parent, &$modified]));
         $this->assertTrue($server->emit('afterCreateFile', ["/calendars/456456/123123/uid.ics", $parent]));
-        $this->assertNotNull($client->message);
+        $this->assertNull($client->message);
+    }
+
+    #[DataProvider('alarmPublications')]
+    function testAlarmMessageIsOnlyPublishedForObjectsThatHaveOrHadAnAlarm(string $action, string $ical, ?string $oldIcal, array $expectedTopics) {
+        $plugin = $this->getPlugin();
+        $oldEvent = $oldIcal === null ? null : \Sabre\VObject\Reader::read($oldIcal);
+
+        $plugin->addSharedUsers($action, $this->sharedCalendar(), self::PATH, $ical, $oldEvent);
+
+        $this->assertSame($expectedTopics, $this->alarmTopics($plugin));
+    }
+
+    static function alarmPublications(): array {
+        $plain = self::event('alarm-uid');
+        $alarm = self::withAlarm($plain);
+        $overrideAlarm = self::recurringEventWithAlarmOnOverride();
+        $otherUidAlarm = self::withAlarm(self::event('other-uid'));
+
+        return [
+            'created without alarm' => ['CREATED', $plain, null, []],
+            'created with alarm' => ['CREATED', $alarm, null, ['calendar:event:alarm:created']],
+            'created with alarm on a recurrence override' => ['CREATED', $overrideAlarm, null, ['calendar:event:alarm:created']],
+            'updated without alarm before nor after' => ['UPDATED', $plain, $plain, []],
+            'updated, alarm added' => ['UPDATED', $alarm, $plain, ['calendar:event:alarm:updated']],
+            'updated, alarm removed' => ['UPDATED', $plain, $alarm, ['calendar:event:alarm:updated']],
+            'updated, alarm removed from a recurrence override' => ['UPDATED', $plain, $overrideAlarm, ['calendar:event:alarm:updated']],
+            'deleted without alarm' => ['DELETED', $plain, null, []],
+            'deleted with alarm' => ['DELETED', $alarm, null, ['calendar:event:alarm:deleted']],
+            'uid changed, previous without alarm' => ['UPDATED', $otherUidAlarm, $plain, ['calendar:event:alarm:updated']],
+            'uid changed, previous with alarm' => ['UPDATED', self::event('other-uid'), $alarm, ['calendar:event:alarm:cancel', 'calendar:event:alarm:updated']],
+        ];
+    }
+
+    private function sharedCalendar(): \ESN\CalDAV\SharedCalendar {
+        $calendarInfo = [
+            'uri' => 'calendars/456456/123123',
+            'id' => '123123',
+            'principaluri' => 'principals/users/456456'
+        ];
+
+        return new \ESN\CalDAV\SharedCalendar(new \Sabre\CalDAV\SharedCalendar(new \ESN\CalDAV\CalDAVBackendMock(), $calendarInfo));
+    }
+
+    private function alarmTopics(EventRealTimePlugin $plugin): array {
+        return array_values(array_filter(
+            array_column($plugin->getMessages(), 'topic'),
+            fn($topic) => str_starts_with($topic, 'calendar:event:alarm:')
+        ));
+    }
+
+    private static function event(string $uid): string {
+        return "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:$uid\r\nDTSTART:20160209T113000Z\r\nDTEND:20160209T140000Z\r\nSUMMARY:test\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    }
+
+    private static function withAlarm(string $ical): string {
+        return preg_replace('/END:VEVENT/', self::valarm() . 'END:VEVENT', $ical, 1);
+    }
+
+    private static function valarm(): string {
+        return "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Reminder\r\nEND:VALARM\r\n";
+    }
+
+    private static function recurringEventWithAlarmOnOverride(): string {
+        return join("\r\n", [
+            'BEGIN:VCALENDAR',
+            'BEGIN:VEVENT',
+            'UID:alarm-uid',
+            'DTSTART:20180305T120000Z',
+            'DTEND:20180305T130000Z',
+            'RRULE:FREQ=DAILY;COUNT=8',
+            'END:VEVENT',
+            'BEGIN:VEVENT',
+            'UID:alarm-uid',
+            'RECURRENCE-ID:20180306T120000Z',
+            'DTSTART:20180306T120000Z',
+            'DTEND:20180306T140000Z',
+            trim(self::valarm()),
+            'END:VEVENT',
+            'END:VCALENDAR',
+            '']);
     }
 
     function testUnbindNonCalendarObject() {

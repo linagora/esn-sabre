@@ -281,9 +281,29 @@ class EventRealTimePlugin extends \ESN\Publisher\RealTimePlugin {
 
         $this->cancelOrphanedAlarmOnUidChange($action, $old_event, $event, $calendarPathObject);
 
-        $this->createMessage($this->EVENT_TOPICS['EVENT_ALARM_'.$action], $dataMessage);
+        if ($this->hasAlarm($event) || $this->hasAlarm($old_event)) {
+            $this->createMessage($this->EVENT_TOPICS['EVENT_ALARM_'.$action], $dataMessage);
+        }
         $this->notifySubscribers($calendar, $dataMessage, $options);
         $this->notifyInvites($calendar->getInvites(), $dataMessage, $options);
+    }
+
+    /**
+     * Whether any component of the calendar object (recurrence overrides included) carries a VALARM.
+     * Alarm consumers have nothing to schedule nor to clean up for an object that neither has nor had one.
+     */
+    private function hasAlarm($vcalendar): bool {
+        if (!$vcalendar) {
+            return false;
+        }
+
+        foreach ($vcalendar->getComponents() as $component) {
+            if (count($component->select('VALARM')) > 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -327,7 +347,7 @@ class EventRealTimePlugin extends \ESN\Publisher\RealTimePlugin {
         if ($action !== 'UPDATED') {
             return;
         }
-        if (!$old_event) {
+        if (!$this->hasAlarm($old_event)) {
             return;
         }
 

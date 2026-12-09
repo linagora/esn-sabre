@@ -218,11 +218,12 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
      *
      * @param string $principalUri
      * @param string $uri
+     * @param array $properties of the address book when it is created
      * @return void
      */
-    function createAddressBookIfAbsent($principalUri, $uri) {
+    function createAddressBookIfAbsent($principalUri, $uri, array $properties = []) {
         $previous = $this->upsertAddressBook($principalUri, $uri, [
-            '$setOnInsert' => $this->newAddressBookValues($principalUri, $uri, [])
+            '$setOnInsert' => $this->newAddressBookValues($principalUri, $uri, $properties)
         ], \MongoDB\Operation\FindOneAndUpdate::RETURN_DOCUMENT_BEFORE);
 
         if ($previous === null) {

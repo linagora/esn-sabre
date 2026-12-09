@@ -198,7 +198,8 @@ class AddressBookHome extends \Sabre\CardDAV\AddressBookHome {
                 continue;
             }
 
-            if (Utils::isUserPrincipal($share['source_principaluri'])) {
+            // Delegated user and team address books are read through their copy in this home
+            if (Utils::isUserPrincipal($share['source_principaluri']) || Utils::isTeamAddressBookPrincipal($share['source_principaluri'])) {
                 $paths[$share['addressbookid']] ??= $this->homePath($share['uri']);
                 continue;
             }

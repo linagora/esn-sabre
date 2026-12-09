@@ -10,7 +10,8 @@ class AddressBookRoot extends \Sabre\DAV\Collection {
 
     const PRINCIPAL_SUPPORTED_SET = [
         'principals/users',
-        'principals/domains'
+        'principals/domains',
+        'principals/team-addressbooks'
     ];
 
     protected $principalBackend;
@@ -60,6 +61,10 @@ class AddressBookRoot extends \Sabre\DAV\Collection {
                 $principal,
                 $this->principalBackend instanceof PrincipalDocumentLookup ? $this->principalBackend : null
             );
+        }
+
+        if (Utils::isTeamAddressBookPrincipal($principal['uri'])) {
+            return new \ESN\CardDAV\TeamAddressBookHome($this->addrbookBackend, $principal);
         }
 
         return new \ESN\CardDAV\GroupAddressBookHome($this->addrbookBackend, $principal, $this->principalBackend);

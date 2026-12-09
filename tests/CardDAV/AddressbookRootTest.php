@@ -102,6 +102,33 @@ class AddressbookRootTest extends \PHPUnit\Framework\TestCase {
         ]);
     }
 
+    function testGetChildOfTeamAddressBook() {
+        $teamId = '5f1d1e2c46b72521d03f6d01';
+        $this->esndb->team_addressbooks->insertOne([
+            '_id' => new \MongoDB\BSON\ObjectId($teamId),
+            'displayName' => 'Sales partners',
+            'domainId' => new \MongoDB\BSON\ObjectId(self::DOMAIN_ID)
+        ]);
+
+        $home = $this->root->getChild($teamId);
+
+        $this->assertInstanceOf(TeamAddressBookHome::class, $home);
+        $this->assertEquals('principals/team-addressbooks/' . $teamId, $home->getOwner());
+        $this->assertEquals([[ 'privilege' => '{DAV:}all', 'principal' => '{DAV:}owner', 'protected' => true ]], $home->getACL());
+        $this->assertCount(3, $this->root->getChildren());
+    }
+
+    function testGetChildOfTeamAddressBookOfAnotherDomainIsForbidden() {
+        $teamId = '5f1d1e2c46b72521d03f6d02';
+        $this->esndb->team_addressbooks->insertOne([
+            '_id' => new \MongoDB\BSON\ObjectId($teamId),
+            'domainId' => new \MongoDB\BSON\ObjectId('5a095e2c46b72521d03f6d76')
+        ]);
+
+        $this->expectException(\Sabre\DAV\Exception\Forbidden::class);
+        $this->root->getChild($teamId);
+    }
+
     function testGetChildNotFound() {
         $this->expectException(\Sabre\DAV\Exception\NotFound::class);
         $this->root->getChild('000011110000111100001111');

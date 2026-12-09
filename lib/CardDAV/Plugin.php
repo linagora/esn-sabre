@@ -206,7 +206,7 @@ class Plugin extends \ESN\JSON\BasePlugin {
 
         $homePath = 'addressbooks/' . $matches[1];
         $node = $this->server->tree->getNodeForPath($homePath);
-        if (!$node instanceof AddressBookHome || $node instanceof GroupAddressBookHome) {
+        if (!$node instanceof AddressBookHome || $node instanceof GroupAddressBookHome || $node instanceof TeamAddressBookHome) {
             throw new DAV\Exception\NotFound('Contact list not found');
         }
 
@@ -423,7 +423,8 @@ class Plugin extends \ESN\JSON\BasePlugin {
         }
 
         if ($addressBook instanceof Sharing\SharedAddressBook) {
-            return $this->matchesSharedOptions($addressBook, $options);
+            return $this->matchesTeamAddressBookOptions($addressBook, $options)
+                || $this->matchesSharedOptions($addressBook, $options);
         }
 
         return false;
@@ -439,6 +440,14 @@ class Plugin extends \ESN\JSON\BasePlugin {
         }
 
         return (bool)$options->personal;
+    }
+
+    /**
+     * Team address books have no owner among the users: the ones a user is granted are listed with its personal
+     * address books.
+     */
+    private function matchesTeamAddressBookOptions(Sharing\SharedAddressBook $addressBook, $options): bool {
+        return $options->personal && $addressBook->isTeamAddressBook();
     }
 
     private function matchesSharedOptions($addressBook, $options): bool {

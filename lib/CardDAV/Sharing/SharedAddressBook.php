@@ -48,8 +48,8 @@ class SharedAddressBook extends \Sabre\CardDAV\AddressBook implements \ESN\DAV\I
                 break;
         }
 
-        // If user is delegated from another user, he can change delegated address book properties
-        if (Utils::isUserPrincipal($this->addressBookInfo['share_owner'])) {
+        // If user is delegated from another user or a team, he can change delegated address book properties
+        if (Utils::isUserPrincipal($this->addressBookInfo['share_owner']) || $this->isTeamAddressBook()) {
             $acl[] = [
                 'privilege' => '{DAV:}write-properties',
                 'principal' => $this->getOwner(),
@@ -270,6 +270,10 @@ class SharedAddressBook extends \Sabre\CardDAV\AddressBook implements \ESN\DAV\I
 
     function getShareOwner() {
         return $this->addressBookInfo['share_owner'];
+    }
+
+    function isTeamAddressBook(): bool {
+        return Utils::isTeamAddressBookPrincipal($this->getShareOwner());
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace ESN\CardDAV;
 
 use ESN\DAV\SortOrder;
+use ESN\DAVACL\PrincipalBackend\PrincipalDocumentLookup;
 use Sabre\DAV;
 use Sabre\DAV\MkCol;
 use ESN\Utils\Utils;
@@ -14,13 +15,23 @@ class AddressBookHome extends \Sabre\CardDAV\AddressBookHome {
     protected $sourcesOfSharedAddressBooks;
 
     /**
+     * Reads the user owning the source of a subscription, null when none is given: no subscription then reads its
+     * source.
+     *
+     * @var PrincipalDocumentLookup|null
+     */
+    private $principalDocuments;
+
+    /**
      * Constructor
      *
      * @param Backend\BackendInterface $carddavBackend
      * @param array $principal
+     * @param PrincipalDocumentLookup|null $principalDocuments
      */
-    function __construct(\Sabre\CardDAV\Backend\BackendInterface $carddavBackend, $principal) {
+    function __construct(\Sabre\CardDAV\Backend\BackendInterface $carddavBackend, $principal, ?PrincipalDocumentLookup $principalDocuments = null) {
         $this->principal = $principal;
+        $this->principalDocuments = $principalDocuments;
 
         parent::__construct($carddavBackend, $principal['uri']);
     }
@@ -217,7 +228,7 @@ class AddressBookHome extends \Sabre\CardDAV\AddressBookHome {
         foreach ($this->carddavBackend->getSubscriptionsForUser($this->principalUri) as $subscription) {
             // Same resolution as Subscriptions\Subscription::getSourceAddressBookInfo
             $parts = explode('/', trim($subscription['source'], '/'));
-            if (count($parts) < 3 || $parts[0] !== 'addressbooks') {
+            if (count($parts) < 3 || $parts[0] !== 'addressbooks' || !$this->isUserOfOwnerDomain($parts[1])) {
                 continue;
             }
 
@@ -323,10 +334,61 @@ class AddressBookHome extends \Sabre\CardDAV\AddressBookHome {
 
     protected function updateChildrenWithSubscriptionAddressBooks($children) {
         foreach ($this->carddavBackend->getSubscriptionsForUser($this->principalUri) as $subscription) {
-            $children[] = new \ESN\CardDAV\Subscriptions\Subscription($this->carddavBackend, $subscription);
+            $children[] = new \ESN\CardDAV\Subscriptions\Subscription(
+                $this->carddavBackend,
+                $subscription,
+                $this->isSourceInOwnerDomain($subscription['source'])
+            );
         }
 
         return $children;
+    }
+
+    /**
+     * Whether the source of a subscription is an address book of a user of a domain of the owner of this home.
+     *
+     * Publishing an address book makes it readable by the users of the domain of its owner: subscribing to an address
+     * book of another domain is refused, but a subscription stored before the domains were isolated, or whose source
+     * owner changed domain since, must not keep reading across them.
+     */
+    private function isSourceInOwnerDomain($source): bool {
+        if (!is_string($source)) {
+            return false;
+        }
+
+        // Same resolution as Subscriptions\Subscription::getSourceAddressBookInfo
+        $parts = explode('/', trim($source, '/'));
+
+        return count($parts) >= 3 && $parts[0] === 'addressbooks' && $this->isUserOfOwnerDomain($parts[1]);
+    }
+
+    private function isUserOfOwnerDomain(string $userId): bool {
+        if ($this->principalDocuments === null) {
+            return false;
+        }
+
+        try {
+            $user = $this->principalDocuments->findPrincipalDocument('users', new \MongoDB\BSON\ObjectId($userId));
+        } catch (\MongoDB\Driver\Exception\InvalidArgumentException $e) {
+            return false;
+        }
+
+        $userDomains = array_map(
+            fn($domain) => 'principals/domains/' . (string) $domain['domain_id'],
+            array_filter((array) ($user['domains'] ?? []), fn($domain) => isset($domain['domain_id']))
+        );
+
+        return !empty(array_intersect($userDomains, $this->ownerDomainPrincipalUris()));
+    }
+
+    /**
+     * @return string[]
+     */
+    private function ownerDomainPrincipalUris(): array {
+        return array_values(array_filter(
+            array_column($this->principal['groupPrincipals'] ?? [], 'uri'),
+            fn($uri) => strpos($uri, 'principals/domains/') === 0
+        ));
     }
 
     protected function updateChildrenWithSharedAddressBooks($children) {

@@ -2,6 +2,7 @@
 
 namespace ESN\CardDAV;
 
+use ESN\DAVACL\PrincipalBackend\PrincipalDocumentLookup;
 use ESN\Utils\Utils as Utils;
 
 #[\AllowDynamicProperties]
@@ -54,7 +55,11 @@ class AddressBookRoot extends \Sabre\DAV\Collection {
 
     private function initializeChildInstance($principal) {
         if (Utils::isUserPrincipal($principal['uri'])) {
-            return new \ESN\CardDAV\AddressBookHome($this->addrbookBackend, $principal);
+            return new \ESN\CardDAV\AddressBookHome(
+                $this->addrbookBackend,
+                $principal,
+                $this->principalBackend instanceof PrincipalDocumentLookup ? $this->principalBackend : null
+            );
         }
 
         return new \ESN\CardDAV\GroupAddressBookHome($this->addrbookBackend, $principal, $this->principalBackend);

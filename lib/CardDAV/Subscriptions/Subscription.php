@@ -55,15 +55,25 @@ class Subscription extends Collection implements ISubscription, IAddressBook, IS
     private $sourcePublicRight = null;
 
     /**
+     * Whether the source belongs to a user of a domain of the subscriber
+     *
+     * @var bool
+     */
+    private $sourceInSubscriberDomain;
+
+    /**
      * Constructor
      *
      * @param SubscriptionSupport $carddavBackend
      * @param array $subscriptionInfo
+     * @param bool $sourceInSubscriberDomain false when the source belongs to another domain: a subscription stored
+     *             before the domains were isolated, or whose source owner changed domain since, then reads nothing
      */
-    function __construct(SubscriptionSupport $carddavBackend, array $subscriptionInfo) {
+    function __construct(SubscriptionSupport $carddavBackend, array $subscriptionInfo, bool $sourceInSubscriberDomain) {
 
         $this->carddavBackend = $carddavBackend;
         $this->subscriptionInfo = $subscriptionInfo;
+        $this->sourceInSubscriberDomain = $sourceInSubscriberDomain;
 
         $required = [
             'id',
@@ -210,7 +220,7 @@ class Subscription extends Collection implements ISubscription, IAddressBook, IS
      */
     protected function getSourceAddressBookInfo() {
         $sourceKey = '{http://open-paas.org/contacts}source';
-        if (!isset($this->subscriptionInfo[$sourceKey])) {
+        if (!$this->sourceInSubscriberDomain || !isset($this->subscriptionInfo[$sourceKey])) {
             return null;
         }
 
@@ -597,6 +607,10 @@ class Subscription extends Collection implements ISubscription, IAddressBook, IS
     }
 
     private function readSourcePublicRight(): ?string {
+        if (!$this->sourceInSubscriberDomain) {
+            return null;
+        }
+
         // Same resolution as getSourceAddressBookInfo
         $parts = explode('/', trim($this->subscriptionInfo['{http://open-paas.org/contacts}source'], '/'));
         if (count($parts) < 3 || $parts[0] !== 'addressbooks') {

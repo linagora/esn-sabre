@@ -131,7 +131,8 @@ class AttachmentUploadPublicationTest extends \ESN\DAV\ServerMock {
             'UID:attachment-publication', 'DTSTAMP:20261028T000000Z', 'DTSTART:20261029T090000Z', 'DTEND:20261029T100000Z',
             'SUMMARY:Attachment publication ' . $sequence, 'SEQUENCE:' . $sequence,
             'ORGANIZER:mailto:robertocarlos@realmadrid.com', 'ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:johndoe@example.org',
-            $this->binaryAttachment(), 'END:VEVENT', 'END:VCALENDAR', ''
+            $this->binaryAttachment(), 'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT15M', 'DESCRIPTION:Reminder', 'END:VALARM',
+            'END:VEVENT', 'END:VCALENDAR', ''
         ]);
     }
 }

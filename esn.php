@@ -174,6 +174,13 @@ $authPlugin->autoRequireLogin = true;
 $esnAclPlugin = new ESN\DAVACL\Plugin();
 $server->addPlugin($esnAclPlugin);
 
+// Clean up the sync change logs, see doc/JSON-API.md § "POST /changelogs?action=prune"
+$server->addPlugin(new ESN\DAV\ChangeLog\ChangeLogPlugin(
+    $sabreDb,
+    new ESN\DAV\ChangeLog\ChangeLogPruner($sabreDb, $logger),
+    ESN\DAV\ChangeLog\ChangeLogRetention::fromConfig($dbConfig)
+));
+
 // JSON api support
 $jsonPlugin = new ESN\JSON\Plugin(JSON_ROOT);
 $server->addPlugin($jsonPlugin);

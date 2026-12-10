@@ -114,6 +114,32 @@ class ChangeLogPrunerTest extends TestCase
         $this->assertTrue($this->logs->hasInfoThatContains('Change log pruning disabled'));
     }
 
+    #[DataProvider('changeLogs')]
+    public function testClearOwnersDeletesEveryChangeAndRaisesTheWatermark(ChangeLog $changeLog): void
+    {
+        $this->givenOwner($changeLog, 4);
+        $this->givenChanges($changeLog, [1 => 100, 2 => 1, 3 => 0]);
+        $this->database->selectCollection($changeLog->changesCollection)->insertOne([
+            $changeLog->ownerField => $this->ownerId, 'uri' => 'legacy', 'synctoken' => 0, 'operation' => 1,
+        ]);
+
+        $deleted = $this->pruner->clearOwners($changeLog, [$this->ownerId]);
+
+        $this->assertSame(4, $deleted);
+        $this->assertSame([], $this->keptSyncTokens($changeLog));
+        $this->assertSame(4, $this->prunedSyncToken($changeLog));
+    }
+
+    #[DataProvider('changeLogs')]
+    public function testClearOwnersLeavesOtherOwnersUntouched(ChangeLog $changeLog): void
+    {
+        $this->givenOwner($changeLog, 2);
+        $this->givenChanges($changeLog, [1 => 0]);
+
+        $this->assertSame(0, $this->pruner->clearOwners($changeLog, [new ObjectId()]));
+        $this->assertSame([1], $this->keptSyncTokens($changeLog));
+    }
+
     private function givenOwner(ChangeLog $changeLog, int $syncToken, ?int $prunedSyncToken = null): void
     {
         $this->database->selectCollection($changeLog->ownersCollection)->insertOne(array_filter([

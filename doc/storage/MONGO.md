@@ -55,11 +55,14 @@ Key fields: `calendarid`, `uri`, `synctoken`, `operation`, `date`.
 **Class:** `CalDAV\Backend\DAO\CalendarChangeDAO`  
 **Indexes:** `{ calendarid, synctoken }`, `{ date }`
 
-The log keeps the changes of the last `calendarChangesRetentionInDays` days only (`database` section of `config.json`,
-default `90`, `0` disables pruning), so that it grows with the data kept rather than with every write ever made.
-`scripts/prune-change-logs.php` deletes the older changes. `scripts/start.sh` runs it in the background at startup,
-unless `SABRE_PRUNE_CHANGES_ON_STARTUP=false`; it is safe to also run it periodically (cron, Kubernetes CronJob), even
-under DAV traffic.
+The log keeps the changes of the last `SABRE_CALENDAR_CHANGES_RETENTION_IN_DAYS` days only (or
+`calendarChangesRetentionInDays` of the `database` section of `config.json`; default `90`, `0` disables pruning), so
+that it grows with the data kept rather than with every write ever made. `scripts/prune-change-logs.php` deletes the
+older changes of every calendar. `scripts/start.sh` runs it in the background at startup, unless
+`SABRE_PRUNE_CHANGES_ON_STARTUP=false`; it is safe to also run it periodically (cron, Kubernetes CronJob), even under
+DAV traffic. [`POST /changelogs?action=prune`](../JSON-API.md#post-changelogsactionprune), with the admin credentials, does the
+same over HTTP: the Twake Calendar side service calls it periodically. [`DELETE /changelogs/{userId}`](../JSON-API.md#delete-changelogsuserid)
+deletes all the changes of the collections a user owns, upon the deletion of the user data.
 
 Changes are pruned by sync token, not by date: a writer reads the calendar token, logs its change, then increments, so
 a stalled writer can date its change after a higher token. For each calendar having changes older than the retention,
@@ -154,7 +157,8 @@ Key fields: `addressbookid`, `synctoken`, `date`.
 **Class:** `CardDAV\Backend\Mongo`  
 **Indexes:** `{ addressbookid, synctoken }`, `{ date }`
 
-Pruned like `calendarchanges`, after `addressBookChangesRetentionInDays` days (default `90`), with the watermark in the
+Pruned like `calendarchanges`, after `SABRE_ADDRESSBOOK_CHANGES_RETENTION_IN_DAYS` (or `addressBookChangesRetentionInDays`)
+days (default `90`), with the watermark in the
 `prunedsynctoken` field of the address book.
 
 ---

@@ -25,6 +25,8 @@ class ChangeLogPruner
     }
 
     /**
+     * Deletes the changes older than the retention, of every collection.
+     *
      * @return int the number of changes deleted
      */
     public function prune(ChangeLog $changeLog, int $retentionInDays): int
@@ -35,9 +37,34 @@ class ChangeLogPruner
             return 0;
         }
 
+        return $this->deleteBelowWatermarks($changeLog, [
+            'date' => ['$lt' => $this->cutoff($retentionInDays)],
+            'synctoken' => ['$type' => 'number'],
+        ], $context);
+    }
+
+    /**
+     * Deletes every change of the given collections, dated or not: their clients resync in full.
+     *
+     * @param array $ownerIds the ids of the calendars or address books
+     * @return int the number of changes deleted
+     */
+    public function clearOwners(ChangeLog $changeLog, array $ownerIds): int
+    {
+        if (empty($ownerIds)) {
+            return 0;
+        }
+        return $this->deleteBelowWatermarks($changeLog, [
+            $changeLog->ownerField => ['$in' => array_values($ownerIds)],
+            'synctoken' => ['$type' => 'number'],
+        ], ['collection' => $changeLog->changesCollection, 'owners' => count($ownerIds), 'operation' => 'clear']);
+    }
+
+    private function deleteBelowWatermarks(ChangeLog $changeLog, array $match, array $context): int
+    {
         $started = microtime(true);
         $deleted = 0;
-        foreach ($this->findWatermarks($changeLog, $this->cutoff($retentionInDays)) as $watermark) {
+        foreach ($this->findWatermarks($changeLog, $match) as $watermark) {
             $deleted += $this->pruneOwner($changeLog, $watermark['_id'], $watermark['watermark']);
         }
 
@@ -54,12 +81,12 @@ class ChangeLogPruner
     }
 
     /**
-     * One scan of the `date` index: the new watermark of every collection having expired changes.
+     * One scan of the matching changes: the new watermark of every collection having some.
      */
-    private function findWatermarks(ChangeLog $changeLog, UTCDateTime $cutoff): iterable
+    private function findWatermarks(ChangeLog $changeLog, array $match): iterable
     {
         return $this->database->selectCollection($changeLog->changesCollection)->aggregate([
-            ['$match' => ['date' => ['$lt' => $cutoff], 'synctoken' => ['$type' => 'number']]],
+            ['$match' => $match],
             ['$group' => ['_id' => '$' . $changeLog->ownerField, 'maxSyncToken' => ['$max' => '$synctoken']]],
             ['$project' => ['watermark' => ['$add' => ['$maxSyncToken', 1]]]],
         ], ['allowDiskUse' => true, 'typeMap' => ['root' => 'array', 'document' => 'array', 'array' => 'array']]);

@@ -58,8 +58,10 @@ Key fields: `calendarid`, `uri`, `synctoken`, `operation`, `date`.
 The log keeps the changes of the last `calendarChangesRetentionInDays` days only (`database` section of `config.json`,
 default `90`, `0` disables pruning), so that it grows with the data kept rather than with every write ever made.
 `scripts/prune-change-logs.php` deletes the older changes. `scripts/start.sh` runs it in the background at startup,
-unless `SABRE_PRUNE_CHANGES_ON_STARTUP=false`; it is safe to also run it periodically (cron, Kubernetes CronJob), even
-under DAV traffic.
+unless `SABRE_PRUNE_CHANGES_ON_STARTUP=false`, and it then prunes again every `SABRE_PRUNE_CHANGES_INTERVAL_IN_HOURS`
+hours (default `24`, `0` prunes at startup only): with the defaults, no change is kept more than 91 days, however long
+the container runs. A failed pruning is logged and retried at the next interval. Run without `--on-startup`, the script
+prunes once: it is safe to also run it from a cron or a Kubernetes CronJob, even under DAV traffic.
 
 Changes are pruned by sync token, not by date: a writer reads the calendar token, logs its change, then increments, so
 a stalled writer can date its change after a higher token. For each calendar having changes older than the retention,

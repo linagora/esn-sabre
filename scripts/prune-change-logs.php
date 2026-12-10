@@ -2,8 +2,10 @@
 /**
  * Deletes the calendar and address book changes older than their retention, see doc/storage/MONGO.md § "calendarchanges".
  *
- * Run in the background by scripts/start.sh, unless SABRE_PRUNE_CHANGES_ON_STARTUP=false; operators can also run it
- * periodically (cron, Kubernetes CronJob). Safe to run at any time and concurrently with DAV traffic.
+ * Run in the background by scripts/start.sh with --on-startup, unless SABRE_PRUNE_CHANGES_ON_STARTUP=false: it then prunes
+ * at startup and again every SABRE_PRUNE_CHANGES_INTERVAL_IN_HOURS hours (default 24, 0 prunes at startup only), so that
+ * a long-running container keeps no change much past its retention. Without --on-startup it runs a single pass, for
+ * operators (cron, Kubernetes CronJob). Safe to run at any time and concurrently with DAV traffic.
  *
  * Usage: php scripts/prune-change-logs.php [--on-startup] [path/to/config.json]
  */
@@ -12,6 +14,7 @@ require_once __DIR__ . '/../vendor/autoload.php';
 
 use ESN\DAV\ChangeLog\ChangeLog;
 use ESN\DAV\ChangeLog\ChangeLogPruner;
+use ESN\DAV\ChangeLog\PeriodicChangeLogPruning;
 use ESN\Utils\MongoCredentialRedactor;
 use Monolog\Handler\StreamHandler;
 use Monolog\Logger;
@@ -50,8 +53,15 @@ try {
     $pruner = new ChangeLogPruner($client->selectDatabase($dbName), $logger);
 
     $defaultRetentionInDays = 90;
-    $pruner->prune(ChangeLog::calendars(), (int) ($dbConfig['calendarChangesRetentionInDays'] ?? $defaultRetentionInDays));
-    $pruner->prune(ChangeLog::addressBooks(), (int) ($dbConfig['addressBookChangesRetentionInDays'] ?? $defaultRetentionInDays));
+    $pruneEveryChangeLog = function () use ($pruner, $dbConfig, $defaultRetentionInDays) {
+        $pruner->prune(ChangeLog::calendars(), (int) ($dbConfig['calendarChangesRetentionInDays'] ?? $defaultRetentionInDays));
+        $pruner->prune(ChangeLog::addressBooks(), (int) ($dbConfig['addressBookChangesRetentionInDays'] ?? $defaultRetentionInDays));
+    };
+    // A single pass for operators; at startup, a pass every interval for the life of the container.
+    $intervalInHours = $onStartup ? \ESN\Utils\Env::getInteger('SABRE_PRUNE_CHANGES_INTERVAL_IN_HOURS', 24) : 0;
+    $redact = fn(string $message) => MongoCredentialRedactor::redact($message, $connectionString);
+    $succeeded = (new PeriodicChangeLogPruning($logger, $redact))->run($pruneEveryChangeLog, $intervalInHours);
+    exit($succeeded ? 0 : 1);
 } catch (\Throwable $error) {
     // Driver messages can quote the connection URI, password included ("Failed to parse MongoDB URI: '...'").
     $logger->error('Change log pruning failed', [

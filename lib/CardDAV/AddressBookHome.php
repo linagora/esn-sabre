@@ -2,6 +2,7 @@
 
 namespace ESN\CardDAV;
 
+use ESN\CardDAV\Subscriptions\SubscriptionSourcePath;
 use ESN\DAV\SortOrder;
 use ESN\DAVACL\PrincipalBackend\PrincipalDocumentLookup;
 use Sabre\DAV;
@@ -227,15 +228,15 @@ class AddressBookHome extends \Sabre\CardDAV\AddressBookHome {
     private function subscribedAddressBooks(): array {
         $addressBooks = [];
         foreach ($this->carddavBackend->getSubscriptionsForUser($this->principalUri) as $subscription) {
-            // Same resolution as Subscriptions\Subscription::getSourceAddressBookInfo
-            $parts = explode('/', trim($subscription['source'], '/'));
-            if (count($parts) < 3 || $parts[0] !== 'addressbooks' || !$this->isUserOfOwnerDomain($parts[1])) {
+            $source = SubscriptionSourcePath::parse($subscription['source']);
+            $ownerPrincipalUri = $this->sourceOwnerPrincipalUri($source);
+            if ($ownerPrincipalUri === null) {
                 continue;
             }
 
             $addressBooks[] = [
-                'principaluri' => 'principals/users/' . $parts[1],
-                'uri' => $parts[2],
+                'principaluri' => $ownerPrincipalUri,
+                'uri' => $source->uri,
                 'path' => $this->homePath($subscription['uri']),
                 // Unpublishing deletes the subscriptions, this also leaves out the ones it missed
                 'published' => true
@@ -338,7 +339,7 @@ class AddressBookHome extends \Sabre\CardDAV\AddressBookHome {
             $children[] = new \ESN\CardDAV\Subscriptions\Subscription(
                 $this->carddavBackend,
                 $subscription,
-                $this->isSourceInOwnerDomain($subscription['source'])
+                $this->sourceOwnerPrincipalUri(SubscriptionSourcePath::parse($subscription['source']))
             );
         }
 
@@ -346,40 +347,53 @@ class AddressBookHome extends \Sabre\CardDAV\AddressBookHome {
     }
 
     /**
-     * Whether the source of a subscription is an address book of a user of a domain of the owner of this home.
+     * Principal uri of the owner of the source of a subscription, a user or a team address book, when it belongs to
+     * a domain of the owner of this home; null otherwise.
      *
      * Publishing an address book makes it readable by the users of the domain of its owner: subscribing to an address
      * book of another domain is refused, but a subscription stored before the domains were isolated, or whose source
      * owner changed domain since, must not keep reading across them.
      */
-    private function isSourceInOwnerDomain($source): bool {
-        if (!is_string($source)) {
-            return false;
+    private function sourceOwnerPrincipalUri(?SubscriptionSourcePath $source): ?string {
+        $ownerId = $source === null || $this->principalDocuments === null ? null : $this->asObjectId($source->ownerId);
+        if ($ownerId === null) {
+            return null;
         }
 
-        // Same resolution as Subscriptions\Subscription::getSourceAddressBookInfo
-        $parts = explode('/', trim($source, '/'));
+        $user = $this->principalDocuments->findPrincipalDocument('users', $ownerId);
+        if ($user !== null) {
+            return $this->isOfOwnerDomain($this->userDomainPrincipalUris($user)) ? SubscriptionSourcePath::USERS_PREFIX . $ownerId : null;
+        }
 
-        return count($parts) >= 3 && $parts[0] === 'addressbooks' && $this->isUserOfOwnerDomain($parts[1]);
+        $teamAddressBook = $this->principalDocuments->findPrincipalDocument('team-addressbooks', $ownerId);
+        $teamDomainPrincipalUris = isset($teamAddressBook['domainId']) ? ['principals/domains/' . (string) $teamAddressBook['domainId']] : [];
+
+        return $this->isOfOwnerDomain($teamDomainPrincipalUris) ? Utils::TEAM_ADDRESS_BOOKS_PREFIX . $ownerId : null;
     }
 
-    private function isUserOfOwnerDomain(string $userId): bool {
-        if ($this->principalDocuments === null) {
-            return false;
-        }
-
+    private function asObjectId(string $id): ?\MongoDB\BSON\ObjectId {
         try {
-            $user = $this->principalDocuments->findPrincipalDocument('users', new \MongoDB\BSON\ObjectId($userId));
+            return new \MongoDB\BSON\ObjectId($id);
         } catch (\MongoDB\Driver\Exception\InvalidArgumentException $e) {
-            return false;
+            return null;
         }
+    }
 
-        $userDomains = array_map(
+    /**
+     * @return string[]
+     */
+    private function userDomainPrincipalUris($user): array {
+        return array_map(
             fn($domain) => 'principals/domains/' . (string) $domain['domain_id'],
             array_filter((array) ($user['domains'] ?? []), fn($domain) => isset($domain['domain_id']))
         );
+    }
 
-        return !empty(array_intersect($userDomains, $this->ownerDomainPrincipalUris()));
+    /**
+     * @param string[] $domainPrincipalUris
+     */
+    private function isOfOwnerDomain(array $domainPrincipalUris): bool {
+        return !empty(array_intersect($domainPrincipalUris, $this->ownerDomainPrincipalUris()));
     }
 
     /**

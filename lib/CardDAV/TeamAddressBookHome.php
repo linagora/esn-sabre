@@ -12,9 +12,10 @@ use Sabre\DAV\MkCol;
  * of the team address book: addressbooks/{id}/{id}. It is created on first
  * access, named after the principal.
  *
- * Team address books belong to a domain, not to its members: nobody but the
- * team principal and the technical user reads the home, members reach the
- * address book through the delegations it is shared with.
+ * Team address books belong to a domain, not to its members: while it is
+ * private, nobody but the team principal and the technical user reads the home,
+ * members reach the address book through the delegations it is shared with.
+ * Once published, the users of the domain read it and may subscribe to it.
  */
 #[\AllowDynamicProperties]
 class TeamAddressBookHome extends AddressBookHome {
@@ -33,16 +34,29 @@ class TeamAddressBookHome extends AddressBookHome {
     }
 
     /**
-     * Only the owner: domain membership grants no access to a team address book.
+     * The owner, and the users of its domain once the team address book is published so that they can discover it
+     * and subscribe to it: a team address book is private by default, domain membership alone grants no access.
      */
     function getACL() {
-        return [
-            [
-                'privilege' => '{DAV:}all',
-                'principal' => '{DAV:}owner',
-                'protected' => true
-            ]
+        $ownerAce = [
+            'privilege' => '{DAV:}all',
+            'principal' => '{DAV:}owner',
+            'protected' => true
         ];
+        $publishedAce = [
+            'privilege' => '{DAV:}read',
+            'principal' => '{DAV:}authenticated',
+            'protected' => true
+        ];
+
+        return $this->isPublished() ? [$ownerAce, $publishedAce] : [$ownerAce];
+    }
+
+    private function isPublished(): bool {
+        return !empty(array_filter(
+            $this->carddavBackend->getAddressBooksByPrincipalAndUri([[ 'principaluri' => $this->principalUri, 'uri' => $this->getName() ]]),
+            fn($addressBook) => !empty($addressBook['public_right'])
+        ));
     }
 
     /**

@@ -9,6 +9,7 @@ use ESN\DAV\SortOrder;
 use ESN\CardDAV\ContactEmails;
 use ESN\CardDAV\ContactFilters;
 use ESN\CardDAV\ContactSort;
+use ESN\CardDAV\Subscriptions\SubscriptionSourcePath;
 use ESN\Utils\Utils;
 
 #[\AllowDynamicProperties]
@@ -774,14 +775,12 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
     }
 
     private function restoreHiddenSharedAddressBook($principalUri, $uri, array $properties): ?string {
-        $source = explode('/', trim($properties['{http://open-paas.org/contacts}source']->getHref(), '/'));
-        if (count($source) !== 3 || $source[0] !== 'addressbooks') {
+        $source = SubscriptionSourcePath::parse($properties['{http://open-paas.org/contacts}source']->getHref());
+        if ($source === null) {
             return null;
         }
 
-        $addressBooks = $this->getAddressBooksByPrincipalAndUri([
-            [ 'principaluri' => 'principals/users/' . $source[1], 'uri' => $source[2] ]
-        ]);
+        $addressBooks = $this->getAddressBooksByPrincipalAndUri($source->candidates());
         if (!$addressBooks) {
             return null;
         }

@@ -54,19 +54,21 @@ address book again.
 
 | Who | Rights |
 |-----|--------|
-| Domain members | none: domain membership alone grants nothing |
+| Domain members | none while the team address book is private (the default); once published, read (or read-write with `{DAV:}write`) and subscribe |
 | Sharee with `dav:read` (`2`) | discover the address book, read its contacts |
 | Sharee with `dav:read-write` (`3`) | read, create, update and delete contacts |
 | Sharee with `dav:administration` (`5`) | read-write, and grant, change and revoke access |
 | Technical token of the domain | everything (`principals/technicalUser` is an ACL admin principal) |
 | Anyone from another domain, technical tokens included | nothing: `403` |
 
-- The home only grants its owner, the team principal: it is neither listed nor
-  readable by the users of the domain.
+- The home only grants its owner, the team principal: while the team address
+  book is private, it is neither listed nor readable by the users of the
+  domain. Once published, the users of the domain may read the home, so that
+  `GET /addressbooks/{id}.json?public=true` lists the team address book.
 - Sharees cannot rename nor delete the team address book: renaming needs
   `{DAV:}write-properties` on it, deleting `{DAV:}unbind` on the home.
-- Team address books cannot be published (`dav:publish-addressbook` answers
-  `405`): publishing would grant every user of the domain.
+- Team address books are private by default. They are published like the
+  address books of users, see [Publication and subscription](#publication-and-subscription).
 - Delegations are accepted on creation, as for the address books of users: a
   sharee needs no reply to reach it.
 
@@ -92,6 +94,44 @@ Content-Type: application/json
 `dav:share-access` `0` (`ACCESS_NOACCESS`) revokes the access. Sharees must
 belong to the domain of the caller: `Cross-domain delegation is not allowed`
 (`403`) otherwise.
+
+### Publication and subscription
+
+A technical token of the domain, or a sharing administrator (on the team
+address book or on their copy), publishes the team address book:
+
+```http
+POST /addressbooks/{id}/{id}.json
+Content-Type: application/json
+
+{ "dav:publish-addressbook": { "privilege": "{DAV:}read" } }
+```
+
+`{DAV:}write` also lets every user of the domain write its contacts.
+`{"dav:unpublish-addressbook": true}` makes it private again and deletes the
+subscriptions to it. Readers and writers cannot publish (`403`).
+
+Any user of the domain then subscribes to it, as to a published address book of
+a user, by creating a subscription in their home:
+
+```http
+POST /addressbooks/{userId}.json
+Content-Type: application/json
+
+{
+  "id": "{subscriptionUri}",
+  "dav:name": "Sales partners",
+  "openpaas:source": { "_links": { "self": { "href": "/addressbooks/{id}/{id}.json" } } }
+}
+```
+
+Subscribing to a private team address book is refused (`403`), as is
+subscribing to one of another domain. A subscription stored anyway (before the
+domains were isolated) reads nothing. Subscriptions are listed by
+`?subscribed=true`, with `openpaas:source` the canonical source URI, and their
+contacts are part of `GET /contacts/{userId}.json`. The owner of the source of a
+subscription, `addressbooks/{ownerId}/{uri}`, is resolved as a user first, then
+as a team address book.
 
 ## Discovery
 
@@ -148,9 +188,6 @@ own path and `sourcePath`. `connectedUser` holds the user who made the change.
 
 - One address book per team address book. Teams owning several address books
   would need a home allowing `MKCOL`, with the same ACL.
-- Team address books are not published, nor subscribable: should a team
-  address book ever be readable by the whole domain, a domain-wide delegation is
-  a better fit than publication.
 - Sharees may rename their own copy, as for the address books delegated by
   users, without renaming the team address book.
 
@@ -160,5 +197,5 @@ own path and `sourcePath`. `connectedUser` holds the user who made the change.
 - `lib/CardDAV/AddressBookRoot.php` — home resolution
 - `lib/DAVACL/PrincipalBackend/Mongo.php` — `team-addressbooks` principals and domain isolation
 - `lib/CardDAV/Plugin.php` — `?personal=true` discovery
-- `lib/CardDAV/Sharing/Plugin.php` — publication refusal
+- `lib/CardDAV/Subscriptions/SubscriptionSourcePath.php`, `lib/CardDAV/AddressBookHome.php` — subscription source owner resolution (user or team address book) and domain check
 - `tests/CardDAV/TeamAddressBookTest.php` — expected behaviour

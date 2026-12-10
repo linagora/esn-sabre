@@ -16,6 +16,7 @@ class TeamAddressBookTest extends PluginTestBase {
     const TEAM_ID = '5f1d1e2c46b72521d03f6d01';
     const FOREIGN_TEAM_ID = '5f1d1e2c46b72521d03f6d02';
     const FOREIGN_DOMAIN_ID = '54b64eadf6d7d8e41d263e7b';
+    const FOREIGN_USER_ID = '54b64eadf6d7d8e41d263e01';
     const TEAM_PRINCIPAL = 'principals/team-addressbooks/' . self::TEAM_ID;
     const TEAM_BOOK_PATH = '/addressbooks/' . self::TEAM_ID . '/' . self::TEAM_ID;
     const CARD = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:partner\r\nFN:Partner\r\nEMAIL:partner@example.org\r\nEND:VCARD\r\n";
@@ -218,16 +219,106 @@ class TeamAddressBookTest extends PluginTestBase {
         $this->assertEquals(403, $response->status);
     }
 
-    function testTeamAddressBookCannotBePublished() {
+    function testTeamAddressBookIsPrivateByDefault() {
+        $this->provisionTeamAddressBook();
+        $this->actAsUser($this->userTestId3);
+
+        $this->assertEmpty($this->carddavBackend->getAddressBookPublicRight($this->teamAddressBookId()));
+        $this->assertEquals(403, $this->makeRequest('GET', '/addressbooks/' . self::TEAM_ID . '.json?public=true')->status);
+        $this->assertEquals(403, $this->subscribe($this->userTestId3)->status);
+        $this->assertEmpty($this->carddavBackend->getSubscriptionsForUser('principals/users/' . $this->userTestId3));
+    }
+
+    function testTechnicalTokenPublishesTheTeamAddressBook() {
+        $this->provisionTeamAddressBook();
+
+        $this->assertEquals(204, $this->publish(self::TEAM_BOOK_PATH)->status);
+
+        $this->assertEquals('{DAV:}read', $this->carddavBackend->getAddressBookPublicRight($this->teamAddressBookId()));
+    }
+
+    function testSharingAdministratorPublishesAndUnpublishesTheTeamAddressBook() {
         $this->provisionTeamAddressBook();
         $this->shareAsTechnical($this->userTestEmail2, SPlugin::ACCESS_ADMINISTRATION);
+        $this->actAsUser($this->userTestId2);
+        $mirrorPath = $this->mirrorPathOf($this->userTestId2);
+
+        $this->assertEquals(204, $this->publish($mirrorPath)->status);
+        $this->assertEquals('{DAV:}read', $this->carddavBackend->getAddressBookPublicRight($this->teamAddressBookId()));
+
+        $this->assertEquals(204, $this->makeRequest('POST', $mirrorPath . '.json', ['dav:unpublish-addressbook' => true])->status);
+        $this->assertEmpty($this->carddavBackend->getAddressBookPublicRight($this->teamAddressBookId()));
+    }
+
+    function testReaderCannotPublishTheTeamAddressBook() {
+        $this->provisionTeamAddressBook();
+        $this->shareAsTechnical($this->userTestEmail2, SPlugin::ACCESS_READWRITE);
+        $this->actAsUser($this->userTestId2);
+
+        $this->assertEquals(403, $this->publish(self::TEAM_BOOK_PATH)->status);
+        $this->assertEmpty($this->carddavBackend->getAddressBookPublicRight($this->teamAddressBookId()));
+    }
+
+    function testUserDiscoversAndSubscribesToThePublishedTeamAddressBook() {
+        $this->provisionTeamAddressBook();
+        $this->givenTeamCard();
+        $this->publish(self::TEAM_BOOK_PATH);
+        $this->actAsUser($this->userTestId3);
+
+        $publicBooks = $this->listAddressBooks(self::TEAM_ID, 'public=true');
+        $this->assertEquals([self::TEAM_BOOK_PATH . '.json'], array_map(fn($book) => $book->_links->self->href, $publicBooks));
+
+        $this->assertEquals(201, $this->subscribe($this->userTestId3)->status);
+        $subscriptionPath = '/addressbooks/' . $this->userTestId3 . '/team-sub';
+        $card = $this->getCard($subscriptionPath . '/partner.vcf');
+        $this->assertEquals(200, $card->status);
+        $this->assertStringContainsString('FN:Partner', $card->getBodyAsString());
+        $this->assertEquals(403, $this->putCard($subscriptionPath . '/other.vcf')->status);
+
+        $subscribed = $this->listAddressBooks($this->userTestId3, 'subscribed=true');
+        $this->assertEquals('/' . trim(self::TEAM_BOOK_PATH, '/') . '.json', $subscribed[0]->{'openpaas:source'});
+
+        $response = $this->makeRequest('GET', '/contacts/' . $this->userTestId3 . '.json?email=partner@example.org');
+        $items = json_decode($response->getBodyAsString())->_embedded->{'dav:item'};
+        $this->assertEquals([$subscriptionPath . '/partner.vcf'], array_map(fn($item) => $item->_links->self->href, $items));
+    }
+
+    function testUnpublishingTheTeamAddressBookDeletesItsSubscriptions() {
+        $this->provisionTeamAddressBook();
+        $this->publish(self::TEAM_BOOK_PATH);
+        $this->actAsUser($this->userTestId3);
+        $this->subscribe($this->userTestId3);
 
         $this->actAsTechnical();
-        $this->assertEquals(405, $this->publish(self::TEAM_BOOK_PATH)->status);
+        $this->assertEquals(204, $this->makeRequest('POST', self::TEAM_BOOK_PATH . '.json', ['dav:unpublish-addressbook' => true])->status);
 
-        $this->actAsUser($this->userTestId2);
-        $this->assertEquals(405, $this->publish($this->mirrorPathOf($this->userTestId2))->status);
-        $this->assertEmpty($this->carddavBackend->getAddressBookPublicRight($this->teamAddressBookId()));
+        $this->assertEmpty($this->carddavBackend->getSubscriptionsForUser('principals/users/' . $this->userTestId3));
+        $this->actAsUser($this->userTestId3);
+        $this->assertEquals(403, $this->makeRequest('GET', '/addressbooks/' . self::TEAM_ID . '.json?public=true')->status);
+    }
+
+    function testUserOfAnotherDomainCannotSubscribeToThePublishedTeamAddressBook() {
+        $this->provisionTeamAddressBook();
+        $this->givenTeamCard();
+        $this->publish(self::TEAM_BOOK_PATH);
+        $this->esndb->users->insertOne([
+            '_id' => new \MongoDB\BSON\ObjectId(self::FOREIGN_USER_ID),
+            'firstname' => 'Foreign',
+            'lastname' => 'User',
+            'accounts' => [['type' => 'email', 'emails' => ['someone@foreign.example']]],
+            'domains' => [['domain_id' => new \MongoDB\BSON\ObjectId(self::FOREIGN_DOMAIN_ID)]]
+        ]);
+        $this->authBackend->setAuthTenant(new AuthTenant(self::FOREIGN_USER_ID, self::FOREIGN_DOMAIN_ID));
+        $this->server->tree->markDirty('');
+
+        $this->assertEquals(403, $this->subscribe(self::FOREIGN_USER_ID)->status);
+        $this->assertEmpty($this->carddavBackend->getSubscriptionsForUser('principals/users/' . self::FOREIGN_USER_ID));
+
+        // A subscription stored anyway reads nothing across domains
+        $this->carddavBackend->createSubscription('principals/users/' . self::FOREIGN_USER_ID, 'team-sub', [
+            '{http://open-paas.org/contacts}source' => new \Sabre\DAV\Xml\Property\Href(trim(self::TEAM_BOOK_PATH, '/'), false)
+        ]);
+        $this->assertNotEquals(200, $this->getCard('/addressbooks/' . self::FOREIGN_USER_ID . '/team-sub/partner.vcf')->status);
     }
 
     function testTechnicalTokenRenamesTheTeamAddressBook() {
@@ -383,6 +474,14 @@ class TeamAddressBookTest extends PluginTestBase {
 
     private function publish(string $bookPath) {
         return $this->makeRequest('POST', $bookPath . '.json', ['dav:publish-addressbook' => ['privilege' => '{DAV:}read']]);
+    }
+
+    private function subscribe(string $userId) {
+        return $this->makeRequest('POST', '/addressbooks/' . $userId . '.json', [
+            'id' => 'team-sub',
+            'dav:name' => 'Sales partners',
+            'openpaas:source' => ['_links' => ['self' => ['href' => self::TEAM_BOOK_PATH . '.json']]]
+        ]);
     }
 
     private function putCard(string $path, string $card = self::CARD) {

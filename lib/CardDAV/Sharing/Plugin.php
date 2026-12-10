@@ -148,7 +148,6 @@ class Plugin extends \ESN\JSON\BasePlugin {
 
                 // Check if this is a domain-members addressbook
                 $this->checkDomainMembersAddressBook($node);
-                $this->checkTeamAddressBookPublication($node);
 
                 $privilege = Utils::getJsonValue($data, 'privilege', false);
 
@@ -338,17 +337,6 @@ class Plugin extends \ESN\JSON\BasePlugin {
         $node->setMembersRight($privileges);
 
         return $this->send(204, null);
-    }
-
-    /**
-     * Publishing grants every user of the domain: team address books are only reached through delegations.
-     */
-    private function checkTeamAddressBookPublication(ISharedAddressBook $node) {
-        $owner = $node instanceof SharedAddressBook ? $node->getShareOwner() : $node->getOwner();
-
-        if (Utils::isTeamAddressBookPrincipal($owner)) {
-            throw new \Sabre\DAV\Exception\MethodNotAllowed('Team address books cannot be published');
-        }
     }
 
     private function checkDomainMembersAddressBook($node) {

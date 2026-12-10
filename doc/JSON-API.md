@@ -612,6 +612,46 @@ Delete an address book.
 
 None.
 
+## POST /changelogs?action=prune
+
+Deletes the sync changes (`calendarchanges`, `addressbookchanges`) older than their retention
+(`SABRE_CALENDAR_CHANGES_RETENTION_IN_DAYS`, `SABRE_ADDRESSBOOK_CHANGES_RETENTION_IN_DAYS`, see
+[`calendarchanges`](storage/MONGO.md#calendarchanges)) of every calendar and address book, as
+`scripts/prune-change-logs.php` does. Clients whose sync token was pruned resync from scratch.
+
+Only the admin credentials are accepted: HTTP Basic with `SABRE_ADMIN_LOGIN` and `SABRE_ADMIN_PASSWORD`, without
+impersonation. Meant to be called periodically, by the Twake Calendar side service (`POST /syncChanges?action=prune`
+of its WebAdmin).
+
+```http
+POST /changelogs?action=prune
+Authorization: Basic YWRtaW46c2VjcmV0MTIz
+```
+
+```json
+{"calendarChangesDeleted": 1250, "addressBookChangesDeleted": 37}
+```
+
+- **200:** the number of changes deleted.
+- **400:** `action` is not `prune`.
+- **401:** the credentials are not the admin ones.
+- **403:** `SABRE_ADMIN_LOGIN` or `SABRE_ADMIN_PASSWORD` is not set.
+
+## DELETE /changelogs/{userId}
+
+Deletes every sync change of the calendars and address books the user owns, whatever its age, upon the deletion of the
+user data (the side service `DavSyncChangeLogDeletionTaskStep`). Calendars shared with the user are left to their owner.
+
+Only the user can, typically impersonated by the side service.
+
+```json
+{"calendarChangesDeleted": 12, "addressBookChangesDeleted": 3}
+```
+
+- **200:** the number of changes deleted.
+- **401:** not authenticated.
+- **403:** the authenticated principal is not `principals/users/{userId}`.
+
 ## PROPFIND /calendars/{calendarHomeId}/{calendarHomeId}.json
 
 List asked properties about a calendar. For the moment only 'cs:invite' and 'acl' properties are supported

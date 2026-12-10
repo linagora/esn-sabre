@@ -12,6 +12,7 @@ require_once __DIR__ . '/../vendor/autoload.php';
 
 use ESN\DAV\ChangeLog\ChangeLog;
 use ESN\DAV\ChangeLog\ChangeLogPruner;
+use ESN\DAV\ChangeLog\ChangeLogRetention;
 use ESN\Utils\MongoCredentialRedactor;
 use Monolog\Handler\StreamHandler;
 use Monolog\Logger;
@@ -49,9 +50,9 @@ try {
     $client = new \MongoDB\Client($connectionString, $dbConfig['sabre']['connectionOptions'] ?? []);
     $pruner = new ChangeLogPruner($client->selectDatabase($dbName), $logger);
 
-    $defaultRetentionInDays = 90;
-    $pruner->prune(ChangeLog::calendars(), (int) ($dbConfig['calendarChangesRetentionInDays'] ?? $defaultRetentionInDays));
-    $pruner->prune(ChangeLog::addressBooks(), (int) ($dbConfig['addressBookChangesRetentionInDays'] ?? $defaultRetentionInDays));
+    $retention = ChangeLogRetention::fromConfig($dbConfig);
+    $pruner->prune(ChangeLog::calendars(), $retention->calendarsInDays);
+    $pruner->prune(ChangeLog::addressBooks(), $retention->addressBooksInDays);
 } catch (\Throwable $error) {
     // Driver messages can quote the connection URI, password included ("Failed to parse MongoDB URI: '...'").
     $logger->error('Change log pruning failed', [

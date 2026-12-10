@@ -283,6 +283,19 @@ class TeamAddressBookTest extends PluginTestBase {
         $this->assertEquals([$subscriptionPath . '/partner.vcf'], array_map(fn($item) => $item->_links->self->href, $items));
     }
 
+    function testReadingThroughASubscriptionCreatesNoAddressBookForTheTeam() {
+        $this->provisionTeamAddressBook();
+        $this->givenTeamCard();
+        $this->publish(self::TEAM_BOOK_PATH);
+        $this->actAsUser($this->userTestId3);
+        $this->subscribe($this->userTestId3);
+
+        $this->assertEquals(200, $this->getCard('/addressbooks/' . $this->userTestId3 . '/team-sub/partner.vcf')->status);
+
+        $teamBookUris = array_column($this->sabredb->addressbooks->find(['principaluri' => self::TEAM_PRINCIPAL])->toArray(), 'uri');
+        $this->assertEquals([self::TEAM_ID], $teamBookUris);
+    }
+
     function testUnpublishingTheTeamAddressBookDeletesItsSubscriptions() {
         $this->provisionTeamAddressBook();
         $this->publish(self::TEAM_BOOK_PATH);

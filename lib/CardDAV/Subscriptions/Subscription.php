@@ -225,15 +225,13 @@ class Subscription extends Collection implements ISubscription, IAddressBook, IS
             return null;
         }
 
-        $addressbooks = $this->carddavBackend->getAddressBooksForUser($this->sourceOwnerPrincipalUri);
-        foreach ($addressbooks as $addressbook) {
-            if ($addressbook['uri'] === $source->uri) {
-                return $addressbook;
-            }
+        // Not getAddressBooksForUser: it would provision default address books for the source owner, a team included
+        $addressbook = $this->carddavBackend->getAddressBook($this->sourceOwnerPrincipalUri, $source->uri);
+        if (!$addressbook) {
+            error_log("Source address book not found for subscription: " . $this->subscriptionInfo['{http://open-paas.org/contacts}source']);
         }
 
-        error_log("Source address book not found for subscription: " . $this->subscriptionInfo['{http://open-paas.org/contacts}source']);
-        return null;
+        return $addressbook;
     }
 
     /**

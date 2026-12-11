@@ -2,10 +2,25 @@
 
 namespace ESN\JSON\CalDAV;
 
+use Sabre\DAV\Exception\BadRequest;
+
 /**
  * Trait for validating resource IDs to prevent path injection attacks
  */
 trait ValidatesResourceIds {
+    /**
+     * @param mixed $jsonData The decoded JSON object, whose id names the resource to create
+     * @throws BadRequest when the id is missing or not safe to use in paths
+     */
+    private function assertValidResourceId($jsonData): void {
+        if (!isset($jsonData->id)) {
+            throw new BadRequest('Missing id property in JSON request');
+        }
+        if (!$this->isValidResourceId($jsonData->id)) {
+            throw new BadRequest('id must be a non-empty string or a non-zero integer, without slash, backslash nor ".."');
+        }
+    }
+
     /**
      * Validates that a resource ID is safe to use in paths
      *

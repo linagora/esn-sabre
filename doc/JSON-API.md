@@ -755,7 +755,8 @@ All keys in the request object except `method` (defaults to _REQUEST_) and `sequ
 **Status Codes:**
 
 - 204 No Content: Query has succeeded
-- 400 Bad Request: Missing keys in the request object
+- 400 Bad Request: The request object is refused, e.g. a missing key, an unknown `method` (case sensitive), an `ical` that is not a
+  valid iCalendar object, holds no `VEVENT` or whose UID is not `uid`. The message of the response tells which
 
 **Response:**
 

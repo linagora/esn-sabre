@@ -247,23 +247,22 @@ class CalendarObjectHandler {
      * @param string $nodePath Path to the calendar resource (e.g., "/calendars/userId/calendarId")
      * @param \Sabre\CalDAV\ICalendarObjectContainer $node Calendar node instance (Calendar, SharedCalendar or Subscription)
      * @param object $jsonData JSON request data containing the 'sync-token' property
-     * @return array Tuple of [int $statusCode, array|null $responseBody]
-     *               - [207, array] on success with multistatus response
-     *               - [400, null] if calendar not found or invalid request
+     * @return array Tuple of [int $statusCode, array $responseBody]: 207 and the multistatus response
+     * @throws DAV\Exception\BadRequest if the sync-token is invalid or unknown
      */
     public function getCalendarObjectsBySyncToken($nodePath, $node, $jsonData) {
         $syncToken = $this->getSyncTokenFromRequest($jsonData);
 
         // Validate that sync token is numeric (empty string is valid for initial sync)
         if (!$this->isValidSyncToken($syncToken)) {
-            return [400, null];
+            throw new DAV\Exception\BadRequest('Invalid or unknown sync token');
         }
 
         $changes = $this->getChangesForNode($node, $syncToken);
 
         // If null is returned, the sync token is invalid
         if ($changes === null) {
-            return [400, null];
+            throw new DAV\Exception\BadRequest('Invalid or unknown sync token');
         }
 
         $baseUri = $this->server->getBaseUri();

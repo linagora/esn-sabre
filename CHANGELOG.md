@@ -70,6 +70,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
  - A control character (or U+FFFE / U+FFFF) in the name or description of an address book, in the name or color of a CalDAV or CardDAV subscription, or in the common name or summary of a calendar sharee is now refused, instead of making the PROPFIND of the sharees unparsable. Values already stored are cleaned when read
  - A `calendar-query` or `addressbook-query` with an empty `text-match` matches every value instead of being answered `500`; a `text-match` holding elements is answered `400` (#984)
  - Recurring events starting or running past 2038 are found again by `calendar-query` time ranges: their indexed time window was cut at 2038-01-01, and now ends at the actual end of the series, or at 9999-12-31 when it has none. Migration 8 recomputes the windows of the stored events (#985)
+ - ISSUE-1009 `POST /itip`, the JSON creation and update of calendars, address books and subscriptions, and the JSON sync token `REPORT` now tell what is wrong when they answer `400`, instead of an empty body (#1009)
 
 ### Security
 

@@ -52,9 +52,8 @@ class CalendarHandler {
     public function createCalendar($homePath, $jsonData) {
         $issetdef = $this->propertyOrDefault($jsonData);
 
-        if (!$this->isValidResourceId($jsonData->id ?? null) || $this->hasInvalidPropertyValue($jsonData)) {
-            return [400, null];
-        }
+        $this->assertValidResourceId($jsonData->id ?? null);
+        $this->assertWellTypedProperties($jsonData, self::WRITABLE_JSON_PROPERTIES);
 
         $rt = ['{DAV:}collection', '{urn:ietf:params:xml:ns:caldav}calendar'];
         $props = [
@@ -80,9 +79,7 @@ class CalendarHandler {
         // List of read-only properties that cannot be modified
         $readonlyProps = ['dav:getetag', 'dav:getctag', 'calendarserver:ctag'];
 
-        if ($this->hasInvalidPropertyValue($jsonData)) {
-            return [400, null];
-        }
+        $this->assertWellTypedProperties($jsonData, self::WRITABLE_JSON_PROPERTIES);
 
         $davProps = [];
         foreach ($jsonData as $jsonProp => $value) {
@@ -99,10 +96,6 @@ class CalendarHandler {
         $result = $this->server->updateProperties($nodePath, $davProps);
 
         return [$this->statusCodeFromUpdateResult($result), null];
-    }
-
-    private function hasInvalidPropertyValue($jsonData): bool {
-        return $this->hasIllTypedProperty($jsonData, self::WRITABLE_JSON_PROPERTIES);
     }
 
     private function statusCodeFromUpdateResult($result): int {
@@ -518,8 +511,8 @@ class CalendarHandler {
 
         $shareesToSet = $this->validatedShareeList($jsonData->share, 'set');
 
-        if ($this->hasIllTypedSharee($shareesToSet)) {
-            return [400, null];
+        foreach ($shareesToSet as $sharee) {
+            $this->assertWellTypedProperties($sharee, self::SHAREE_JSON_PROPERTIES);
         }
 
         $sharees = array_merge(
@@ -557,11 +550,6 @@ class CalendarHandler {
         if (!is_string($href) || $href === '') {
             throw new DAV\Exception\BadRequest("share.$member dav:href must be a non-empty string");
         }
-    }
-
-    private function hasIllTypedSharee(array $shareesToSet): bool {
-        return !empty(array_filter($shareesToSet, fn($sharee) =>
-            $this->hasIllTypedProperty($sharee, self::SHAREE_JSON_PROPERTIES)));
     }
 
     private function buildShareesToSet($shareesToSet, ShareeHrefValidator $hrefValidator): array {

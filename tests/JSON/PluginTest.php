@@ -2051,6 +2051,8 @@ END:VCALENDAR
         $response = $this->request($request);
 
         $this->assertEquals(400, $response->status);
+        $this->assertStringContainsString('A subscription source must not be a shared instance of a calendar',
+            $response->getBodyAsString());
         $this->assertCount(1, $this->caldavBackend->getSubscriptionsForUser($this->cal['principaluri']));
     }
 
@@ -3489,7 +3491,9 @@ END:VCALENDAR
 
         $request->setBody(json_encode(['sync-token' => 'http://sabre.io/ns/sync/999999999']));
 
-        $this->assertEquals(400, $this->request($request)->status);
+        $response = $this->request($request);
+        $this->assertEquals(400, $response->status);
+        $this->assertStringContainsString('Invalid or unknown sync token', $response->getBodyAsString());
     }
 
     function testSyncTokenUrlFormat() {
@@ -3533,7 +3537,9 @@ END:VCALENDAR
         ));
         $request->setBody(json_encode(['sync-token' => $syncToken]));
 
-        $this->assertEquals(400, $this->request($request)->status);
+        $response = $this->request($request);
+        $this->assertEquals(400, $response->status);
+        $this->assertStringContainsString('Invalid or unknown sync token', $response->getBodyAsString());
     }
 
     function testSyncTokenUrlFormatWithTrailingSlash() {
@@ -4062,7 +4068,10 @@ END:VCALENDAR
 
     #[\PHPUnit\Framework\Attributes\DataProvider('neverIssuedAddressBookSyncTokens')]
     function testAddressBookSyncTokenNeverIssuedReturns400($syncToken) {
-        $this->assertEquals(400, $this->addressBookSyncTokenRequest($syncToken)->status);
+        $response = $this->addressBookSyncTokenRequest($syncToken);
+
+        $this->assertEquals(400, $response->status);
+        $this->assertStringContainsString('Invalid or unknown sync token', $response->getBodyAsString());
     }
 
     function testAddressBookSyncTokenUrlFormat() {
@@ -4124,6 +4133,40 @@ END:VCALENDAR
         $response = $this->request($request);
 
         $this->assertEquals(400, $response->status);
+    }
+
+    public static function rejectedJsonRequests(): array {
+        $home = '/calendars/54b64eadf6d7d8e41d263e0f';
+        $source = '"calendarserver:source":{"href":"/calendars/54b64eadf6d7d8e41d263e0e/publicCal1.json"}';
+
+        return [
+            'calendar without id' => ['POST', "$home.json", '{"dav:name":"no id"}', 'id must be a non-empty string'],
+            'calendar with a slash in its id' => ['POST', "$home.json", '{"id":"a/b"}', 'id must not contain'],
+            'calendar with an ill-typed name' => ['POST', "$home.json", '{"id":"a","dav:name":[]}', 'dav:name must be a string'],
+            'calendar with an ill-typed order' => ['POST', "$home.json", '{"id":"a","apple:order":"first"}', 'apple:order must be an integer'],
+            'calendar with an XML-illegal color' => ['POST', "$home.json", '{"id":"a","apple:color":"\u0001"}',
+                'apple:color contains characters not allowed in XML'],
+            'subscription without id' => ['POST', "$home.json", "{{$source}}", 'id must be a non-empty string'],
+            'subscription without source href' => ['POST', "$home.json", '{"id":"a","calendarserver:source":{"a":1}}',
+                'calendarserver:source must be an object containing a non-empty href string'],
+            'subscription to a calendar home' => ['POST', "$home.json", '{"id":"a","calendarserver:source":{"href":"/calendars/a.json"}}',
+                'A subscription source must be a calendar'],
+            'calendar update with an ill-typed name' => ['PROPPATCH', "$home/calendar1.json", '{"dav:name":[]}', 'dav:name must be a string'],
+            'sync of a calendar home' => ['REPORT', "$home.json", '{"sync-token":"1"}',
+                'sync-token is only supported on calendars and address books'],
+            'sync from a list' => ['REPORT', "$home/calendar1.json", '{"sync-token":[1]}', 'Invalid or unknown sync token'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('rejectedJsonRequests')]
+    function testRejectedJsonRequestAnswersTheReason($method, $uri, $body, $expectedMessage) {
+        $request = new \Sabre\HTTP\Request($method, $uri,
+            ['Content-Type' => 'application/json', 'Accept' => 'application/json'], $body);
+
+        $response = $this->request($request);
+
+        $this->assertEquals(400, $response->status);
+        $this->assertStringContainsString($expectedMessage, $response->getBodyAsString());
     }
 
     function testCreateCalendarWithIntegerIdIsStillAccepted() {

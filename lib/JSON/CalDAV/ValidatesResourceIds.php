@@ -2,6 +2,8 @@
 
 namespace ESN\JSON\CalDAV;
 
+use Sabre\DAV\Exception\BadRequest;
+
 /**
  * Trait for validating resource IDs to prevent path injection attacks
  */
@@ -16,12 +18,12 @@ trait ValidatesResourceIds {
      * - Percent-encoded slashes (%2F, %2f, %5C, %5c)
      *
      * @param mixed $id The ID to validate
-     * @return bool True if valid, false otherwise
+     * @throws BadRequest if the ID is missing or not safe to use
      */
-    private function isValidResourceId($id) {
+    private function assertValidResourceId($id): void {
         // ID must be a non-empty string or an integer
         if (!(is_string($id) || is_int($id)) || !$id) {
-            return false;
+            throw new BadRequest('id must be a non-empty string');
         }
 
         $id = (string) $id;
@@ -32,9 +34,7 @@ trait ValidatesResourceIds {
             strpos($id, '..') !== false ||
             stripos($id, '%2f') !== false ||
             stripos($id, '%5c') !== false) {
-            return false;
+            throw new BadRequest('id must not contain "..", a slash or a backslash, even percent-encoded');
         }
-
-        return true;
     }
 }

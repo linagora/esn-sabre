@@ -6,6 +6,7 @@ use ESN\CalDAV\Subscriptions\Subscription;
 use ESN\CalDAV\Subscriptions\SubscriptionSource;
 use ESN\DAV\SubscriptionSource as SubscriptionSourceHref;
 use \Sabre\DAV;
+use \Sabre\DAV\Exception\BadRequest;
 
 /**
  * Subscription Handler
@@ -33,14 +34,13 @@ class SubscriptionHandler {
     public function createSubscription($homePath, $jsonData) {
         $issetdef = $this->propertyOrDefault($jsonData);
 
-        if (!$this->isValidResourceId($jsonData->id ?? null) || $this->hasIllTypedProperty($jsonData, self::WRITABLE_JSON_PROPERTIES)) {
-            return [400, null];
-        }
+        $this->assertValidResourceId($jsonData->id ?? null);
+        $this->assertWellTypedProperties($jsonData, self::WRITABLE_JSON_PROPERTIES);
 
         // Validate calendarserver:source exists and has a valid href
         $source = $issetdef('calendarserver:source');
         if (!$source || !is_object($source) || !isset($source->href) || !is_string($source->href) || $source->href === '') {
-            return [400, null];
+            throw new BadRequest('calendarserver:source must be an object containing a non-empty href string');
         }
 
         $sourcePath = SubscriptionSourceHref::pathOf($this->server, $source->href);
@@ -50,7 +50,7 @@ class SubscriptionHandler {
         }
 
         if (!preg_match('|^calendars/[^/]+/[^/]+$|', $sourcePath)) {
-            return [400, null];
+            throw new BadRequest('A subscription source must be a calendar');
         }
 
         // Check if source calendar exists
@@ -60,12 +60,12 @@ class SubscriptionHandler {
 
         $sourceNode = $this->server->tree->getNodeForPath($sourcePath);
         if (!$sourceNode instanceof \Sabre\CalDAV\Calendar) {
-            return [400, null];
+            throw new BadRequest('A subscription source must be a calendar');
         }
 
         // A shared instance belongs to its sharee: subscribe to the owner's instance instead
         if (method_exists($sourceNode, 'isSharedInstance') && $sourceNode->isSharedInstance()) {
-            return [400, null];
+            throw new BadRequest('A subscription source must not be a shared instance of a calendar');
         }
 
         // Check if user has read access to the source calendar
@@ -94,9 +94,7 @@ class SubscriptionHandler {
     }
 
     public function changeSubscriptionProperties($nodePath, $jsonData) {
-        if ($this->hasIllTypedProperty($jsonData, self::WRITABLE_JSON_PROPERTIES)) {
-            return [400, null];
-        }
+        $this->assertWellTypedProperties($jsonData, self::WRITABLE_JSON_PROPERTIES);
 
         $returncode = 204;
         $davProps = [];

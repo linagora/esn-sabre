@@ -914,6 +914,30 @@ class PluginTest extends PluginTestBase {
         ];
     }
 
+    #[DataProvider('rejectedAddressBookCreations')]
+    function testRejectedAddressBookCreationAnswersTheReason(string $body, string $expectedMessage) {
+        $request = new \Sabre\HTTP\Request('POST', '/addressbooks/54b64eadf6d7d8e41d263e0f.json',
+            ['Content-Type' => 'application/json', 'Accept' => 'application/json'], $body);
+
+        $response = $this->request($request);
+
+        $this->assertEquals(400, $response->status);
+        $this->assertStringContainsString($expectedMessage, $response->getBodyAsString());
+    }
+
+    static function rejectedAddressBookCreations(): array {
+        return [
+            'missing id' => ['{"dav:name":"no id"}', 'id must be a non-empty string'],
+            'body not an object' => ['[]', 'A JSON object body is required'],
+            'empty body' => ['', 'A JSON object body is required'],
+            'subscription without id' => ['{"openpaas:source":{"_links":{"self":{"href":"/addressbooks/a/b.json"}}}}',
+                'id must be a non-empty string'],
+            'subscription to an address book home' => [
+                '{"id":"a","openpaas:source":{"_links":{"self":{"href":"/addressbooks/54b64eadf6d7d8e41d263e0f.json"}}}}',
+                'A subscription source must be an address book'],
+        ];
+    }
+
     function testCreateAddressBookMissingId() {
         $request = \Sabre\HTTP\Sapi::createFromServerArray(array(
             'REQUEST_METHOD'    => 'POST',

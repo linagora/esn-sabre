@@ -8,6 +8,7 @@ use ESN\CalDAV\VideoConferenceDecorator;
 use \Sabre\VObject;
 use \Sabre\VObject\ITip\Message;
 use \Sabre\DAV;
+use \Sabre\DAV\Exception\BadRequest;
 use ESN\Utils\Utils;
 use ESN\DAV\Sharing\Plugin as SharingPlugin;
 
@@ -16,6 +17,8 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
 
     // Exact case: the iTIP broker and the realtime publisher compare the method as is
     const SUPPORTED_METHODS = ['REQUEST', 'REPLY', 'CANCEL', 'COUNTER'];
+
+    private const REQUIRED_STRINGS = ['uid', 'sender', 'recipient', 'ical'];
 
     protected $server;
 
@@ -64,14 +67,12 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
     function iTip($request)
     {
         $payload = json_decode($request->getBodyAsString());
-        if (!$this->isWellFormedPayload($payload)) {
-            return $this->send(400, null);
-        }
+        $this->assertWellFormedPayload($payload);
         $issetdef = $this->propertyOrDefault($payload);
 
         $calendar = $this->parseCalendar($payload->ical);
-        if (!$calendar || !$this->carriesOnlyPayloadUid($calendar, $payload->uid)) {
-            return $this->send(400, null);
+        if (!$this->carriesOnlyPayloadUid($calendar, $payload->uid)) {
+            throw new BadRequest('Every component of ical must have the uid of the request as UID');
         }
 
         $message = new Message();
@@ -90,8 +91,11 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
             if (!$this->recipientIsStoredOrganizer($message)) {
                 return $this->send(403, null);
             }
-            if (!$this->hasValidStarts($message->message) || $this->counterProposesPastStart($message->message)) {
-                return $this->send(400, null);
+            if (!$this->hasValidStarts($message->message)) {
+                throw new BadRequest('Every VEVENT DTSTART of ical must hold a valid DATE or DATE-TIME value');
+            }
+            if ($this->counterProposesPastStart($message->message)) {
+                throw new BadRequest('A COUNTER must not propose a start in the past');
             }
         } elseif (!$this->recipientMatchesCurrentUser($message)) {
             return $this->send(403, null);
@@ -147,36 +151,50 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
     }
 
     // Every field is client-controlled: the ical is a mail attachment relayed verbatim.
-    private function isWellFormedPayload($payload): bool
+    private function assertWellFormedPayload($payload): void
     {
         if (!is_object($payload)) {
-            return false;
+            throw new BadRequest('A JSON object body is required');
         }
 
-        $requiredStrings = ['uid', 'sender', 'recipient', 'ical'];
-        $optionalScalars = ['sequence'];
-
-        return array_reduce($requiredStrings, fn($valid, $key) => $valid && $this->isNonEmptyString($payload, $key), true)
-            && (!isset($payload->replyTo) || $this->isNonEmptyString($payload, 'replyTo'))
-            && (!isset($payload->method) || in_array($payload->method, self::SUPPORTED_METHODS, true))
-            && array_reduce($optionalScalars, fn($valid, $key) => $valid && (!isset($payload->{$key}) || is_scalar($payload->{$key})), true);
+        foreach (self::REQUIRED_STRINGS as $key) {
+            $this->assertNonEmptyString($payload->{$key} ?? null, $key);
+        }
+        if (isset($payload->replyTo)) {
+            $this->assertNonEmptyString($payload->replyTo, 'replyTo');
+        }
+        if (isset($payload->method) && !in_array($payload->method, self::SUPPORTED_METHODS, true)) {
+            throw new BadRequest('method must be one of ' . implode(', ', self::SUPPORTED_METHODS));
+        }
+        if (isset($payload->sequence) && !is_scalar($payload->sequence)) {
+            throw new BadRequest('sequence must be an integer');
+        }
     }
 
-    private function isNonEmptyString($payload, string $key): bool
+    private function assertNonEmptyString($value, string $key): void
     {
-        return isset($payload->{$key}) && is_string($payload->{$key}) && $payload->{$key} !== '';
+        if (!is_string($value) || $value === '') {
+            throw new BadRequest($key . ' must be a non-empty string');
+        }
     }
 
-    private function parseCalendar(string $ical): ?VObject\Component\VCalendar
+    private function parseCalendar(string $ical): VObject\Component\VCalendar
     {
         try {
             $document = VObject\Reader::read($ical);
         } catch (VObject\ParseException | VObject\InvalidDataException $e) {
-            return null;
+            throw new BadRequest('ical must be a valid iCalendar object');
         }
 
+        if (!$document instanceof VObject\Component\VCalendar) {
+            throw new BadRequest('ical must be a valid iCalendar object');
+        }
         // The delivery only handles VEVENT messages (component = 'VEVENT').
-        return $document instanceof VObject\Component\VCalendar && $document->select('VEVENT') ? $document : null;
+        if (!$document->select('VEVENT')) {
+            throw new BadRequest('ical must hold a VEVENT');
+        }
+
+        return $document;
     }
 
     // The stored copy is looked up by the payload uid, while the broker merges every component
@@ -185,8 +203,7 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
     private function carriesOnlyPayloadUid(VObject\Component\VCalendar $vcalendar, string $uid): bool
     {
         $components = array_filter($vcalendar->getComponents(), fn($component) => $component->name !== 'VTIMEZONE');
-        return $vcalendar->select('VEVENT')
-            && !array_filter($components, fn($component) => (string) $component->UID !== $uid);
+        return !array_filter($components, fn($component) => (string) $component->UID !== $uid);
     }
 
     private function hasValidStarts(VObject\Component\VCalendar $vcalendar): bool

@@ -453,7 +453,7 @@ form (`"123"`) and the URL form (`"http://sabre.io/ns/sync/123"`) are accepted.
 **Status Codes:**
 
 - 207 Multi-Status: Sync succeeded and the response body lists the changes
-- 400 Bad Request: The sync-token is invalid or unsupported
+- 400 Bad Request: The sync-token is invalid or unsupported; the body says so
 
 **Response:**
 
@@ -755,7 +755,8 @@ All keys in the request object except `method` (defaults to _REQUEST_) and `sequ
 **Status Codes:**
 
 - 204 No Content: Query has succeeded
-- 400 Bad Request: Missing keys in the request object
+- 400 Bad Request: Missing or invalid keys in the request object, or an `ical` which is not an iCalendar object
+  holding a `VEVENT` with the given `uid`; the body says what is wrong
 
 **Response:**
 

@@ -2,6 +2,9 @@
 
 namespace ESN\JSON\CardDAV;
 
+use ESN\DAV\SyncToken;
+use Sabre\DAV\Exception\BadRequest;
+
 /**
  * Address Book Object Handler
  *
@@ -26,15 +29,15 @@ class AddressBookHandler {
      * @param string $nodePath Path to the address book (e.g. "/addressbooks/userId/book1")
      * @param \Sabre\CardDAV\IAddressBook $node Address book node instance
      * @param object $jsonData JSON request data containing the 'sync-token' property
-     * @return array Tuple of [int $statusCode, array|null $responseBody]
+     * @return array Tuple of [int $statusCode, array $responseBody]
      *               - [207, array] on success with multistatus response
-     *               - [400, null] on invalid sync-token or address book
+     * @throws BadRequest on invalid sync-token or address book
      */
     public function getCardsBySyncToken($nodePath, $node, $jsonData) {
         $syncToken = $this->getSyncTokenFromRequest($jsonData);
 
         if (!$this->isValidSyncToken($syncToken)) {
-            return [400, null];
+            throw new BadRequest(SyncToken::INVALID_TOKEN_MESSAGE);
         }
 
         // The node implements Sabre\DAV\Sync\ISyncCollection::getChanges(), the
@@ -43,7 +46,7 @@ class AddressBookHandler {
 
         // null means the sync token is unknown/expired or sync is unsupported
         if ($changes === null) {
-            return [400, null];
+            throw new BadRequest(SyncToken::INVALID_TOKEN_MESSAGE);
         }
 
         $baseUri = $this->server->getBaseUri();

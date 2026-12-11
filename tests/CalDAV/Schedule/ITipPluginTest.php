@@ -8,6 +8,8 @@ use Sabre\DAV\ServerPlugin;
 use Sabre\VObject\Document;
 use Sabre\VObject\ITip\Message;
 
+require_once ESN_TEST_BASE . '/Sabre/HTTP/SapiMock.php';
+
 /**
  * @medium
  */
@@ -81,95 +83,79 @@ END:VCALENDAR'
     function testITipShouldReturn400IfUIDIsMissing()
     {
         $this->iTipRequestData['uid'] = null;
-        $request = $this->makeRequest($this->iTipRequestData);
 
-        $this->iTipPlugin->iTip($request);
-
-        $response = $this->server->httpResponse;
-
-        $this->assertEquals(400, $response->getStatus());
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'uid must be a non-empty string');
     }
     
     function testITipShouldReturn400IfRecipientIsMissing()
     {
         $this->iTipRequestData['recipient'] = null;
-        $request = $this->makeRequest($this->iTipRequestData);
 
-        $this->iTipPlugin->iTip($request);
-
-        $response = $this->server->httpResponse;
-
-        $this->assertEquals(400, $response->getStatus());
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'recipient must be a non-empty string');
     }
 
     function testITipShouldReturn400IfSenderIsMissing()
     {
         $this->iTipRequestData['sender'] = null;
-        $request = $this->makeRequest($this->iTipRequestData);
-       
-        $this->iTipPlugin->iTip($request);
 
-        $response = $this->server->httpResponse;
-
-        $this->assertEquals(400, $response->getStatus());
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'sender must be a non-empty string');
     }
 
     function testITipShouldReturn400IfIcalIsMissing()
     {
         
         $this->iTipRequestData['ical'] = null;
-        $request = $this->makeRequest($this->iTipRequestData);
-        
-        $this->iTipPlugin->iTip($request);
 
-        $response = $this->server->httpResponse;
-
-        $this->assertEquals(400, $response->getStatus());
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'ical must be a non-empty string');
     }
 
-    private function assertRawBodyIsRejected(string $body)
+    private function assertRawBodyIsRejected(string $body, string $expectedMessage)
     {
         $request = $this->makeRequest([]);
         $request->setBody($body);
 
-        $this->assertFalse($this->iTipPlugin->iTip($request));
-        $this->assertEquals(400, $this->server->httpResponse->getStatus());
+        try {
+            $this->iTipPlugin->iTip($request);
+            $this->fail('The iTIP request should have been rejected');
+        } catch (\Sabre\DAV\Exception\BadRequest $e) {
+            $this->assertSame($expectedMessage, $e->getMessage());
+        }
     }
 
     function testITipShouldReturn400IfSenderIsAbsent()
     {
-        $this->assertRawBodyIsRejected('{"uid":"x","recipient":"b@linagora.com","ical":"X"}');
+        $this->assertRawBodyIsRejected('{"uid":"x","recipient":"b@linagora.com","ical":"X"}', 'sender must be a non-empty string');
     }
 
     function testITipShouldReturn400IfBodyIsNotAnObject()
     {
-        $this->assertRawBodyIsRejected('"not an object"');
+        $this->assertRawBodyIsRejected('"not an object"', 'A JSON object body is required');
     }
 
     function testITipShouldReturn400IfBodyIsNotJson()
     {
-        $this->assertRawBodyIsRejected('not json');
+        $this->assertRawBodyIsRejected('not json', 'A JSON object body is required');
     }
 
     function testITipShouldReturn400IfIcalIsNotParsable()
     {
         $this->iTipRequestData['ical'] = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VEVE:T\r\nEND:VCALENDAR\r\n";
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'ical must be a valid iCalendar object');
     }
 
     function testITipShouldReturn400IfIcalIsNotICalendar()
     {
         $this->iTipRequestData['ical'] = 'not ical';
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'ical must be a valid iCalendar object');
     }
 
     function testITipShouldReturn400IfIcalIsAVCard()
     {
         $this->iTipRequestData['ical'] = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:a\r\nEND:VCARD\r\n";
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'ical must be a valid iCalendar object');
     }
 
     function testITipShouldReturn400IfIcalHoldsNoVevent()
@@ -178,49 +164,68 @@ END:VCALENDAR'
             . "UID:task-1\r\nDTSTAMP:20260202T080000Z\r\nORGANIZER:mailto:a@linagora.com\r\n"
             . "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:b@linagora.com\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'ical must hold a VEVENT');
     }
 
     function testITipShouldReturn400IfIcalIsAnEmptyCalendar()
     {
         $this->iTipRequestData['ical'] = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\nEND:VCALENDAR\r\n";
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'ical must hold a VEVENT');
     }
 
     function testITipShouldReturn400IfSenderIsNotAString()
     {
         $this->iTipRequestData['sender'] = ['a@linagora.com'];
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'sender must be a non-empty string');
     }
 
     function testITipShouldReturn400IfReplyToIsNotAString()
     {
         $this->iTipRequestData['replyTo'] = 42;
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'replyTo must be a non-empty string');
+    }
+
+    function testITipShouldReturn400IfSequenceIsNotAScalar()
+    {
+        $this->iTipRequestData['sequence'] = new \stdClass();
+
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'sequence must be an integer');
+    }
+
+    function testPostItipShouldAnswerTheReasonOfTheRejection()
+    {
+        $request = new \Sabre\HTTP\Request('POST', '/itip', ['Content-Type' => 'application/json'], '{}');
+        $this->server->sapi = new \Sabre\HTTP\SapiMock();
+        $this->server->httpRequest = $request;
+
+        $this->server->start();
+
+        $this->assertEquals(400, $this->server->httpResponse->getStatus());
+        $this->assertStringContainsString('uid must be a non-empty string', $this->server->httpResponse->getBodyAsString());
     }
 
     function testITipShouldReturn400IfMethodIsNotAScalar()
     {
         $this->iTipRequestData['method'] = ['COUNTER'];
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'method must be one of REQUEST, REPLY, CANCEL, COUNTER');
     }
 
     function testITipShouldReturn400IfMethodIsNotAnITipMethodItHandles()
     {
         $this->iTipRequestData['method'] = 'ADD';
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'method must be one of REQUEST, REPLY, CANCEL, COUNTER');
     }
 
     function testITipShouldReturn400IfMethodIsNotUpperCase()
     {
         $this->iTipRequestData['method'] = 'request';
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'method must be one of REQUEST, REPLY, CANCEL, COUNTER');
     }
 
     function testITipShouldReturn400IfIcalCarriesAnotherUid()
@@ -230,7 +235,7 @@ END:VCALENDAR'
             "BEGIN:VEVENT\nUID:another-event\nDTSTART:30120305T090000Z\nDTSTAMP:30120313T142416Z\nEND:VEVENT\nEND:VCALENDAR",
             $this->iTipRequestData['ical']);
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'Every component of ical must have the uid of the request as UID');
         $this->assertNull($this->calDavPlugin->deliveredMessage);
     }
 
@@ -239,7 +244,7 @@ END:VCALENDAR'
         $this->iTipRequestData['method'] = 'REQUEST';
         $this->iTipRequestData['uid'] = 'other-uid@x.com';
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'Every component of ical must have the uid of the request as UID');
         $this->assertNull($this->calDavPlugin->deliveredMessage);
     }
 
@@ -248,7 +253,7 @@ END:VCALENDAR'
         $this->iTipRequestData['method'] = 'REQUEST';
         $this->iTipRequestData['ical'] = str_replace("UID:event1\n", '', $this->iTipRequestData['ical']);
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'Every component of ical must have the uid of the request as UID');
         $this->assertNull($this->calDavPlugin->deliveredMessage);
     }
 
@@ -256,7 +261,7 @@ END:VCALENDAR'
     {
         $this->iTipRequestData['ical'] = "BEGIN:VCALENDAR\nVERSION:2.0\nEND:VCALENDAR";
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'ical must hold a VEVENT');
     }
 
     function testITipCounterShouldReturn400WhenDtstartIsNotParsable()
@@ -266,7 +271,7 @@ END:VCALENDAR'
         $this->iTipRequestData['ical'] = str_replace('DTSTART;TZID=Europe/Berlin:30120227T000000',
             'DTSTART:', $this->iTipRequestData['ical']);
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData));
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'Every VEVENT DTSTART of ical must hold a valid DATE or DATE-TIME value');
     }
 
     function testITipRequestShouldReturn204WhenAttendeeAddressDiffersFromRecipient()

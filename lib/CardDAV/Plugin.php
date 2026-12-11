@@ -293,11 +293,11 @@ class Plugin extends \ESN\JSON\BasePlugin {
     }
 
     /**
-     * Reads the properties to update from the JSON PROPPATCH body.
+     * Reads the JSON object held by a PROPPATCH or POST body.
      *
      * @throws BadRequest when the body is not a JSON object
      */
-    private function propertiesToPatch($request): object {
+    private function decodeJsonObjectBody($request): object {
         $jsonData = json_decode($request->getBodyAsString());
 
         if (!is_object($jsonData)) {
@@ -339,7 +339,7 @@ class Plugin extends \ESN\JSON\BasePlugin {
             list($code, $body) = $this->changeAddressBookProperties(
                 $path,
                 $node,
-                $this->propertiesToPatch($request)
+                $this->decodeJsonObjectBody($request)
             );
         }
 
@@ -364,7 +364,7 @@ class Plugin extends \ESN\JSON\BasePlugin {
         $body = null;
 
         if ($node instanceof \Sabre\CardDAV\AddressBookHome) {
-            $jsonData = json_decode($request->getBodyAsString());
+            $jsonData = $this->decodeJsonObjectBody($request);
             $this->assertTextProperties($jsonData, ['dav:name', 'carddav:description', 'type', 'state']);
             $issetdef = $this->propertyOrDefault($jsonData);
 
@@ -511,9 +511,7 @@ class Plugin extends \ESN\JSON\BasePlugin {
     }
 
     function createAddressBook($homePath, $jsonData) {
-        if (!$this->hasValidId($jsonData)) {
-            return [400, null];
-        }
+        $this->assertValidId($jsonData);
 
         $issetdef = $this->propertyOrDefault($jsonData);
 
@@ -534,9 +532,7 @@ class Plugin extends \ESN\JSON\BasePlugin {
     function createSubscriptionAddressBook($nodePath, $node, $jsonData) {
         $issetdef = $this->propertyOrDefault($jsonData);
 
-        if (!$this->hasValidId($jsonData)) {
-            return [400, null];
-        }
+        $this->assertValidId($jsonData);
 
         $sourcePath = $this->qualifySourcePath(
             SubscriptionSource::pathOf($this->server, $this->subscriptionSourceHref($issetdef('openpaas:source')))
@@ -548,7 +544,7 @@ class Plugin extends \ESN\JSON\BasePlugin {
         }
 
         if (!$this->isSubscribableAddressBook($sourcePath)) {
-            return [400, null];
+            throw new BadRequest('A subscription source must be an address book');
         }
 
         $privilege = $this->resolveSourcePrivileges($sourcePath);
@@ -1008,8 +1004,11 @@ class Plugin extends \ESN\JSON\BasePlugin {
         return $vcard->jsonSerialize();
     }
 
-    private function hasValidId($jsonData): bool {
-        return isset($jsonData->id) && is_string($jsonData->id) && $jsonData->id !== '';
+    private function assertValidId($jsonData): void {
+        $id = $jsonData->id ?? null;
+        if (!is_string($id) || $id === '') {
+            throw new BadRequest('id must be a non-empty string');
+        }
     }
 
     private function subscriptionSourceHref($source): string {

@@ -8,6 +8,8 @@ namespace ESN\DAV;
  */
 final class SyncToken {
 
+    const INVALID_TOKEN_MESSAGE = 'Invalid or unknown sync token';
+
     /**
      * Whether $syncToken is a token a collection now at $currentToken may have
      * issued. Any other is unknown (RFC 6578 section 3.2, {DAV:}valid-sync-token):

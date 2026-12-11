@@ -4,7 +4,9 @@ namespace ESN\JSON\CalDAV;
 
 use ESN\CalDAV\InvalidStoredRecurrence;
 use ESN\CalDAV\RecurrenceExpansionLimitExceeded;
+use ESN\DAV\SyncToken;
 use ESN\Utils\Utils;
+use \Sabre\DAV\Exception\BadRequest;
 use \Sabre\VObject,
     \Sabre\DAV;
 
@@ -249,21 +251,21 @@ class CalendarObjectHandler {
      * @param object $jsonData JSON request data containing the 'sync-token' property
      * @return array Tuple of [int $statusCode, array|null $responseBody]
      *               - [207, array] on success with multistatus response
-     *               - [400, null] if calendar not found or invalid request
+     * @throws BadRequest if calendar not found or invalid sync-token
      */
     public function getCalendarObjectsBySyncToken($nodePath, $node, $jsonData) {
         $syncToken = $this->getSyncTokenFromRequest($jsonData);
 
         // Validate that sync token is numeric (empty string is valid for initial sync)
         if (!$this->isValidSyncToken($syncToken)) {
-            return [400, null];
+            throw new BadRequest(SyncToken::INVALID_TOKEN_MESSAGE);
         }
 
         $changes = $this->getChangesForNode($node, $syncToken);
 
         // If null is returned, the sync token is invalid
         if ($changes === null) {
-            return [400, null];
+            throw new BadRequest(SyncToken::INVALID_TOKEN_MESSAGE);
         }
 
         $baseUri = $this->server->getBaseUri();

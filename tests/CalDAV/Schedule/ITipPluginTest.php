@@ -322,6 +322,32 @@ END:VCALENDAR'
         $this->assertStringNotContainsString('tung-drive.linagora.com.evil.test', $delivered);
     }
     
+    function testITipRequestDropsPropertiesNamedLikeAComponentBeforeLocalDelivery()
+    {
+        $this->iTipRequestData['method'] = 'REQUEST';
+        $this->iTipRequestData['ical'] = str_replace(
+            ['BEGIN:VEVENT', 'END:VEVENT'],
+            ["VEVENT:x\nBEGIN:VEVENT", "VALARM:x\nEND:VEVENT"],
+            $this->iTipRequestData['ical']);
+
+        $this->iTipPlugin->iTip($this->makeRequest($this->iTipRequestData));
+
+        $this->assertEquals(204, $this->server->httpResponse->getStatus());
+        $delivered = $this->calDavPlugin->deliveredMessage;
+        $this->assertSame('mailto:a@linagora.com', $delivered->sender);
+        $this->assertStringNotContainsString('VEVENT:x', $delivered->message->serialize());
+        $this->assertStringNotContainsString('VALARM:x', $delivered->message->serialize());
+    }
+
+    function testITipShouldReturn400IfTheOnlyVeventIsAProperty()
+    {
+        $this->iTipRequestData['ical'] = "BEGIN:VCALENDAR\nVERSION:2.0\nVEVENT:x\nEND:VCALENDAR";
+
+        $this->iTipPlugin->iTip($this->makeRequest($this->iTipRequestData));
+
+        $this->assertEquals(400, $this->server->httpResponse->getStatus());
+    }
+
     function testITipShouldEmitITipIfMethodeNotCounter()
     {
         $iTipCalled = false;

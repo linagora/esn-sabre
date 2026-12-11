@@ -4,6 +4,7 @@ namespace ESN\CalDAV;
 use ESN\CalDAV\Validation\CalendarObjectValidator;
 use ESN\DAV\Sharing\Plugin as SPlugin;
 use ESN\DAV\VObjectCachePlugin;
+use ESN\Utils\ComponentNamedProperties;
 use ESN\Utils\Utils;
 use Sabre\DAV\Exception\BadRequest;
 use Sabre\DAV\Exception\UnsupportedMediaType;
@@ -20,6 +21,12 @@ use Sabre\VObject\Component\VCalendar;
  */
 class Plugin extends \Sabre\CalDAV\Plugin {
     const PRIORITY_BEFORE_SCHEDULING = 80;
+
+    /**
+     * First in line on calendarObjectChange: every other listener selects the
+     * components of the object by name.
+     */
+    const PRIORITY_REMOVE_COMPONENT_NAMED_PROPERTIES = 10;
 
     /**
      * Last in line on calendarObjectChange, after scheduling and everything
@@ -45,6 +52,7 @@ class Plugin extends \Sabre\CalDAV\Plugin {
         VObjectPropertyRegistry::register();
 
         parent::initialize($server);
+        $server->on('calendarObjectChange', [$this, 'removeComponentNamedProperties'], self::PRIORITY_REMOVE_COMPONENT_NAMED_PROPERTIES);
         $server->on('calendarObjectChange', [$this, 'validateCalendarObjectBeforeScheduling'], self::PRIORITY_BEFORE_SCHEDULING);
         $server->on('calendarObjectChange', [$this, 'captureWrittenObject'], self::PRIORITY_CAPTURE_WRITTEN_OBJECT);
         $server->on('propFind', [$this, 'propFindSharedCalendar'], 151);
@@ -189,6 +197,12 @@ class Plugin extends \Sabre\CalDAV\Plugin {
         $uid = $this->uidOf($calendar);
         if ($uid !== null && $teamCalendar->getBackend()->hasCalendarObjectWithUid($teamCalendar->getCalendarId(), $uid)) {
             throw new \Sabre\DAV\Exception\Forbidden('The destination Team Calendar already contains an event with this UID.');
+        }
+    }
+
+    function removeComponentNamedProperties(RequestInterface $request, ResponseInterface $response, VCalendar $vCal, $calendarPath, &$modified, $isNew) {
+        if (ComponentNamedProperties::removeFrom($vCal)) {
+            $modified = true;
         }
     }
 

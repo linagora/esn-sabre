@@ -158,6 +158,20 @@ class AddressBookTest extends \PHPUnit\Framework\TestCase {
         $this->assertCardsCarry($childACL, ['card0.vcf', 'card1.vcf', 'card2.vcf'], $book->getChildren());
     }
 
+    function testReadingListedCardsPreservesTheSharedAndPublicACL() {
+        list($book, $backend) = $this->sharedPublicBookWithCards(3);
+        $expectedACL = $book->getChildACL();
+        $children = $book->getChildren();
+        $this->assertCount(3, $children);
+
+        foreach ($children as $child) {
+            $actualCardData = $child->get();
+
+            $this->assertSame($this->cardData, $actualCardData);
+            $this->assertSame($expectedACL, $child->getACL());
+        }
+    }
+
     function testGetMultipleChildrenSharesTheChildACL() {
         list($book, $backend) = $this->sharedPublicBookWithCards(3);
 

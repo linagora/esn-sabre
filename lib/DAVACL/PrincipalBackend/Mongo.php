@@ -71,6 +71,7 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
             'users' => $this->db->users,
             'resources' => $this->db->resources,
             'team-calendars' => $this->db->team_calendars,
+            'team-addressbooks' => $this->db->team_addressbooks,
             'domains' => $this->db->domains
         ];
     }
@@ -116,7 +117,7 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
         if ($type === 'domains') {
             return ['_id' => new \MongoDB\BSON\ObjectId($domainId)];
         }
-        if ($type === 'team-calendars') {
+        if ($type === 'team-calendars' || $type === 'team-addressbooks') {
             return ['domainId' => new \MongoDB\BSON\ObjectId($domainId)];
         }
         if ($type === 'resources') {
@@ -163,6 +164,8 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
             $obj = $this->attachResourceDomain($obj);
         } else if ($type == 'team-calendars') {
             $this->assertTeamCalendarBelongsToDomain($obj, $domainId);
+        } else if ($type == 'team-addressbooks') {
+            $this->assertTeamAddressBookBelongsToDomain($obj, $domainId);
         } else if ($type == 'users') {
             $this->assertUserBelongsToDomain($obj, $domainId);
 
@@ -246,6 +249,12 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
     private function assertTeamCalendarBelongsToDomain($obj, string $domainId): void {
         if (!isset($obj['domainId']) || (string)$obj['domainId'] !== $domainId) {
             throw new \Sabre\DAV\Exception\Forbidden('Cross-domain team calendar access is not allowed');
+        }
+    }
+
+    private function assertTeamAddressBookBelongsToDomain($obj, string $domainId): void {
+        if (!isset($obj['domainId']) || (string)$obj['domainId'] !== $domainId) {
+            throw new \Sabre\DAV\Exception\Forbidden('Cross-domain team address book access is not allowed');
         }
     }
 
@@ -746,6 +755,9 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
             case "team-calendars":
                 $principal = $this->teamCalendarToPrincipal($obj);
                 break;
+            case "team-addressbooks":
+                $principal = $this->teamAddressBookToPrincipal($obj);
+                break;
             case "domains":
                 $principal = $this->domainToPrincipal($obj);
                 break;
@@ -825,6 +837,17 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
         }
 
         return $principal;
+    }
+
+    /**
+     * A team address book has no address: it schedules nothing and is never
+     * authenticated as (see doc/TEAM-ADDRESSBOOK.md).
+     */
+    private function teamAddressBookToPrincipal($obj): array {
+        return [
+            'id' => (string)$obj['_id'],
+            '{DAV:}displayname' => $obj['displayName'] ?? ""
+        ];
     }
 
     private function domainToPrincipal($obj): array {

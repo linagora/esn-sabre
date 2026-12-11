@@ -10,7 +10,7 @@ interface PrincipalDocumentLookup {
 
     /**
      * The whole document of the principal of type $type ('users', 'resources',
-     * 'team-calendars' or 'domains') whose _id is $id, or null when there is none.
+     * 'team-calendars', 'team-addressbooks' or 'domains') whose _id is $id, or null when there is none.
      * No tenant check is made: the caller enforces its own.
      */
     function findPrincipalDocument(string $type, \MongoDB\BSON\ObjectId $id);

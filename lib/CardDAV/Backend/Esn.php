@@ -2,6 +2,10 @@
 
 namespace ESN\CardDAV\Backend;
 
+use ESN\Utils\Utils;
+use MongoDB\Database;
+use Sabre\DAVACL\PrincipalBackend\BackendInterface;
+
 #[\AllowDynamicProperties]
 class Esn extends Mongo {
 
@@ -11,6 +15,14 @@ class Esn extends Mongo {
     const DOMAIN_ADDRESS_BOOK_URI = 'dab';
 
     const DEFAULT_ADDRESS_BOOK_URIS = [self::CONTACTS_URI, self::COLLECTED_URI];
+
+    private $principalBackend;
+
+    function __construct(Database $db, BackendInterface $principalBackend) {
+        parent::__construct($db);
+
+        $this->principalBackend = $principalBackend;
+    }
 
     function getAddressBooksFor($principalUri) {
         return parent::getAddressBooksForUser($principalUri);
@@ -31,6 +43,18 @@ class Esn extends Mongo {
      * @return void
      */
     function ensureDefaultAddressBooks($principalUri) {
+        if (Utils::isTeamAddressBookPrincipal($principalUri)) {
+            $uri = Utils::getPrincipalIdFromPrincipalUri($principalUri);
+            if (!$this->addressBookExists($principalUri, $uri)) {
+                $principal = $this->principalBackend->getPrincipalByPath($principalUri);
+                $this->createAddressBookIfAbsent($principalUri, $uri, [
+                    '{DAV:}displayname' => $principal['{DAV:}displayname'] ?? '',
+                    '{http://open-paas.org/contacts}type' => 'team'
+                ]);
+            }
+            return;
+        }
+
         $missingUris = array_diff(self::DEFAULT_ADDRESS_BOOK_URIS, $this->existingDefaultAddressBookUris($principalUri));
 
         array_walk($missingUris, fn($uri) => $this->createAddressBookIfAbsent($principalUri, $uri));

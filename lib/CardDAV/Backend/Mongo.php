@@ -9,6 +9,7 @@ use ESN\DAV\SortOrder;
 use ESN\CardDAV\ContactEmails;
 use ESN\CardDAV\ContactFilters;
 use ESN\CardDAV\ContactSort;
+use ESN\CardDAV\Subscriptions\SubscriptionSourcePath;
 use ESN\Utils\Utils;
 
 #[\AllowDynamicProperties]
@@ -62,6 +63,19 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
         'uri' => 1
     ];
 
+    const ADDRESSBOOK_FIELDS = [
+        '_id' => 1,
+        'uri' => 1,
+        'displayname' => 1,
+        'principaluri' => 1,
+        'privilege' => 1,
+        'acl' => 1,
+        'type' => 1,
+        'state' => 1,
+        'description' => 1,
+        'synctoken' => 1
+    ];
+
     function __construct(\MongoDB\Database $db) {
         $this->db = $db;
         $this->eventEmitter = new EventEmitter();
@@ -74,38 +88,45 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
 
     function getAddressBooksForUser($principalUri) {
         $collection = $this->db->selectCollection($this->addressBooksTableName);
-        $projection = [
-            '_id' => 1,
-            'uri' => 1,
-            'displayname' => 1,
-            'principaluri' => 1,
-            'privilege' => 1,
-            'acl' => 1,
-            'type' => 1,
-            'state' => 1,
-            'description' => 1,
-            'synctoken' => 1
-        ];
         $query = [ 'principaluri' => $principalUri ];
         $addressBooks = [];
 
         // Served by the { principaluri, uri } index
-        foreach ($collection->find($query, [ 'projection' => $projection, 'sort' => [ 'uri' => 1 ] ]) as $row) {
-            $addressBooks[] = [
-                'id'  => (string)$row['_id'],
-                'uri' => $row['uri'],
-                'principaluri' => $row['principaluri'],
-                'acl' => $this->getValue($row, 'acl'),
-                '{DAV:}displayname' => $this->getTextValue($row, 'displayname'),
-                '{' . \Sabre\CardDAV\Plugin::NS_CARDDAV . '}addressbook-description' => $this->getTextValue($row, 'description'),
-                '{DAV:}acl' => $this->getValue($row, 'privilege', ['dav:read', 'dav:write']),
-                '{http://open-paas.org/contacts}type' => $this->getValue($row, 'type', ''),
-                '{http://open-paas.org/contacts}state' => $this->getValue($row, 'state', ''),
-                '{http://calendarserver.org/ns/}getctag' => $row['synctoken'],
-                '{http://sabredav.org/ns}sync-token' => $this->getValue($row, 'synctoken', '0'),
-            ];
+        foreach ($collection->find($query, [ 'projection' => self::ADDRESSBOOK_FIELDS, 'sort' => [ 'uri' => 1 ] ]) as $row) {
+            $addressBooks[] = $this->toAddressBookInfo($row);
         }
+
         return $addressBooks;
+    }
+
+    /**
+     * The address book of a principal with a given uri, null when it does not exist. Unlike getAddressBooksForUser
+     * in ESN\CardDAV\Backend\Esn, it never provisions the default address books of the principal.
+     *
+     * @return array|null
+     */
+    function getAddressBook($principalUri, $uri) {
+        $collection = $this->db->selectCollection($this->addressBooksTableName);
+        // Served by the { principaluri, uri } index
+        $row = $collection->findOne([ 'principaluri' => $principalUri, 'uri' => $uri ], [ 'projection' => self::ADDRESSBOOK_FIELDS ]);
+
+        return $row ? $this->toAddressBookInfo($row) : null;
+    }
+
+    private function toAddressBookInfo($row) {
+        return [
+            'id'  => (string)$row['_id'],
+            'uri' => $row['uri'],
+            'principaluri' => $row['principaluri'],
+            'acl' => $this->getValue($row, 'acl'),
+            '{DAV:}displayname' => $this->getTextValue($row, 'displayname'),
+            '{' . \Sabre\CardDAV\Plugin::NS_CARDDAV . '}addressbook-description' => $this->getTextValue($row, 'description'),
+            '{DAV:}acl' => $this->getValue($row, 'privilege', ['dav:read', 'dav:write']),
+            '{http://open-paas.org/contacts}type' => $this->getValue($row, 'type', ''),
+            '{http://open-paas.org/contacts}state' => $this->getValue($row, 'state', ''),
+            '{http://calendarserver.org/ns/}getctag' => $row['synctoken'],
+            '{http://sabredav.org/ns}sync-token' => $this->getValue($row, 'synctoken', '0'),
+        ];
     }
 
     function addressBookExists($principalUri, $uri) {
@@ -218,11 +239,12 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
      *
      * @param string $principalUri
      * @param string $uri
+     * @param array $properties of the address book when it is created
      * @return void
      */
-    function createAddressBookIfAbsent($principalUri, $uri) {
+    function createAddressBookIfAbsent($principalUri, $uri, array $properties = []) {
         $previous = $this->upsertAddressBook($principalUri, $uri, [
-            '$setOnInsert' => $this->newAddressBookValues($principalUri, $uri, [])
+            '$setOnInsert' => $this->newAddressBookValues($principalUri, $uri, $properties)
         ], \MongoDB\Operation\FindOneAndUpdate::RETURN_DOCUMENT_BEFORE);
 
         if ($previous === null) {
@@ -773,14 +795,17 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
     }
 
     private function restoreHiddenSharedAddressBook($principalUri, $uri, array $properties): ?string {
-        $source = explode('/', trim($properties['{http://open-paas.org/contacts}source']->getHref(), '/'));
-        if (count($source) !== 3 || $source[0] !== 'addressbooks') {
+        $sourcePath = $properties['{http://open-paas.org/contacts}source']->getHref();
+        if (count(explode('/', trim($sourcePath, '/'))) !== 3) {
             return null;
         }
 
-        $addressBooks = $this->getAddressBooksByPrincipalAndUri([
-            [ 'principaluri' => 'principals/users/' . $source[1], 'uri' => $source[2] ]
-        ]);
+        $source = SubscriptionSourcePath::parse($sourcePath);
+        if ($source === null) {
+            return null;
+        }
+
+        $addressBooks = $this->getAddressBooksByPrincipalAndUri($source->candidates());
         if (!$addressBooks) {
             return null;
         }

@@ -13,7 +13,7 @@ class SharedAddressBookTest extends \ESN\CardDAV\PluginTestBase {
         $this->sabredb->drop();
 
         $this->userPrincipal = 'principals/users/5aa1f5b44efaa96afba5b12d';
-        $this->carddavBackend = new \ESN\CardDAV\Backend\Esn($this->sabredb);
+        $this->carddavBackend = new \ESN\CardDAV\Backend\Esn($this->sabredb, $this->createStub(\Sabre\DAVACL\PrincipalBackend\BackendInterface::class));
     }
 
     function testGetACLWhenSharedFromGroupAddressBook() {

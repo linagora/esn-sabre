@@ -355,7 +355,7 @@ END:VCALENDAR'
 
         $this->principalBackend = new \ESN\DAVACL\PrincipalBackend\Mongo($this->esndb);
         $this->caldavBackend = new \ESN\CalDAV\Backend\Mongo($this->sabredb);
-        $this->carddavBackend = new \ESN\CardDAV\Backend\Esn($this->sabredb);
+        $this->carddavBackend = new \ESN\CardDAV\Backend\Esn($this->sabredb, $this->principalBackend);
 
         $this->tree[] = new \Sabre\DAV\SimpleCollection('principals', [
           new \Sabre\CalDAV\Principal\Collection($this->principalBackend, 'principals/users'),

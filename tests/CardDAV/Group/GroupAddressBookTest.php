@@ -17,7 +17,7 @@ class GroupAddressBookTest extends \ESN\CardDAV\PluginTestBase {
         $this->sabredb->drop();
 
         $this->domainPrincipal = 'principals/domains/' . self::DOMAIN_ID;
-        $this->carddavBackend = new \ESN\CardDAV\Backend\Esn($this->sabredb);
+        $this->carddavBackend = new \ESN\CardDAV\Backend\Esn($this->sabredb, $this->createStub(\Sabre\DAVACL\PrincipalBackend\BackendInterface::class));
 
         $this->gabID = $this->carddavBackend->createAddressBook($this->domainPrincipal, 'GAB', [ '{DAV:}acl' => [ '{DAV:}write' ] ]);
         $this->addressBook = [

@@ -7,6 +7,8 @@ use ESN\DAVACL\PrincipalBackend\PrivatePrincipalBackend;
 #[\AllowDynamicProperties]
 class Utils {
 
+    const TEAM_ADDRESS_BOOKS_PREFIX = 'principals/team-addressbooks/';
+
     static function firstEmailAddress($user) {
         if (is_array($user) && array_key_exists('accounts', $user)) {
             $accounts = $user['accounts'];
@@ -76,6 +78,10 @@ class Utils {
             return false;
         }
         return strpos($principal, 'team-calendars') !== false;
+    }
+
+    static function isTeamAddressBookPrincipal($principal): bool {
+        return is_string($principal) && str_starts_with($principal, self::TEAM_ADDRESS_BOOKS_PREFIX);
     }
 
     static function isUserPrincipal($principal) {
@@ -182,7 +188,7 @@ class Utils {
         if (count($parts) !== 3) return;
         if ($parts[0] !== 'principals') return;
 
-        if (!in_array($parts[1], ['users', 'domains'])) return;
+        if (!in_array($parts[1], ['users', 'domains', 'team-addressbooks'])) return;
 
         return $parts[2];
     }

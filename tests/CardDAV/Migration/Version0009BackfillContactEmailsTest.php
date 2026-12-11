@@ -53,7 +53,7 @@ class Version0009BackfillContactEmailsTest extends TestCase
         $this->assertEquals($written, $this->database->cards->findOne(['_id' => $written['_id']]));
         $this->assertEquals($book, $this->database->addressbooks->findOne(['_id' => $bookId]));
         $this->assertEquals($changes, $this->database->addressbookchanges->find()->toArray());
-        $this->assertSame(9, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
+        $this->assertSame(10, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
         foreach (['paul@home.test', 'PAUL@WORK.TEST'] as $email) {
             $this->assertSame(['paul.vcf'], array_map(fn($card) => $card['uri'], $backend->getCardsOfAddressBooksByEmail([(string)$bookId], $email)));
         }

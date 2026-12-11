@@ -171,9 +171,8 @@ class SingleQueryReport {
      * @return string
      */
     private function renderCalendarData($object) {
-        $classification = isset($object['classification']) ? strtoupper($object['classification']) : null;
         $needsSanitization = $this->sanitizeForDelegate
-            && ($classification === 'PRIVATE' || $classification === 'CONFIDENTIAL');
+            && \ESN\Utils\Utils::isPrivateClassification($object['classification'] ?? null);
 
         if (!$this->needsJson && !$needsSanitization) {
             return $object['calendardata'];

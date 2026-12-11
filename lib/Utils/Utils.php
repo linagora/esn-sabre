@@ -447,7 +447,15 @@ class Utils {
     }
 
     static function isPrivateClassification($classification) {
-        return in_array(strtoupper((string) $classification), ['PRIVATE', 'CONFIDENTIAL'], true);
+        return in_array(self::normalizeClassification($classification), ['PRIVATE', 'CONFIDENTIAL'], true);
+    }
+
+    /**
+     * A CLASS value as it is compared and stored: sabre/vobject keeps the whitespace around
+     * a text value, and "CLASS: PRIVATE " still is a private event (issue #1004).
+     */
+    static function normalizeClassification($classification): string {
+        return strtoupper(trim((string) $classification));
     }
 
     /**

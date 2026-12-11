@@ -57,7 +57,7 @@ class Version0002RecomputePrivateOverrideClassificationTest extends TestCase
         $this->assertSame('PRIVATE', $classification(4));
         $this->assertNull($classification(5));
         $this->assertSame('e1', $this->database->calendarobjects->findOne(['_id' => 1])['etag']);
-        $this->assertSame(9, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
+        $this->assertSame(10, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
         $this->assertTrue($this->logs->hasWarningThatContains('Skipping calendar object'));
         $this->assertFalse($this->logs->hasErrorRecords());
     }
@@ -74,8 +74,24 @@ class Version0002RecomputePrivateOverrideClassificationTest extends TestCase
         (new MigrationRunner($this->database, $this->logger))->run();
 
         $this->assertSame('PRIVATE', $this->database->calendarobjects->findOne(['_id' => 1])['classification']);
-        $this->assertSame(9, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
+        $this->assertSame(10, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
         $this->assertTrue($this->logs->hasInfoThatContains('Database migration starting'));
+        $this->assertFalse($this->logs->hasErrorRecords());
+    }
+
+    public function testPrivateClassSurroundedByWhitespaceIsRepairedByVersion10(): void
+    {
+        $this->database->db_version->insertOne(['_id' => 'schema', 'version' => 9]);
+        $this->database->calendarobjects->insertMany([
+            ['_id' => 1, 'calendardata' => $this->series(' PRIVATE ', 'PUBLIC'), 'classification' => ' PRIVATE ', 'etag' => 'e1'],
+            ['_id' => 2, 'calendardata' => $this->series('PUBLIC', "\tconfidential "), 'classification' => 'PUBLIC', 'etag' => 'e2'],
+        ]);
+
+        (new MigrationRunner($this->database, $this->logger))->run();
+
+        $this->assertSame('PRIVATE', $this->database->calendarobjects->findOne(['_id' => 1])['classification']);
+        $this->assertSame('CONFIDENTIAL', $this->database->calendarobjects->findOne(['_id' => 2])['classification']);
+        $this->assertSame(10, $this->database->db_version->findOne(['_id' => 'schema'])['version']);
         $this->assertFalse($this->logs->hasErrorRecords());
     }
 }

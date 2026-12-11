@@ -541,6 +541,8 @@ class CalendarDataNormalizerTest extends TestCase {
             'private override after public master' => [self::PUBLIC_MASTER . self::override('PRIVATE'), 'PRIVATE'],
             'private override before public master' => [self::override('PRIVATE') . self::PUBLIC_MASTER, 'PRIVATE'],
             'confidential override after public master' => [self::PUBLIC_MASTER . self::override('confidential'), 'CONFIDENTIAL'],
+            'padded private override after public master' => [self::PUBLIC_MASTER . self::override(' PRIVATE '), 'PRIVATE'],
+            'padded private override alone' => [self::override(" private\t"), 'PRIVATE'],
         ];
     }
 

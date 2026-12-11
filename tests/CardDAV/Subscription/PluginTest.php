@@ -194,6 +194,7 @@ class PluginTest extends \ESN\CardDAV\PluginTestBase {
         ]);
 
         $this->assertEquals(400, $response->status);
+        $this->assertStringContainsString('A subscription source must be an address book', $response->getBodyAsString());
         $this->assertCount(0, $this->carddavBackend->getSubscriptionsForUser('principals/users/' . $this->userTestId2));
     }
 
@@ -255,6 +256,25 @@ class PluginTest extends \ESN\CardDAV\PluginTestBase {
 
         $this->assertEquals(400, $response->status);
         $this->assertCount(0, $this->carddavBackend->getSubscriptionsForUser('principals/users/' . $this->userTestId2));
+    }
+
+    #[DataProvider('rejectedAddressBookHomePosts')]
+    function testRejectedAddressBookHomePostTellsWhatIsWrong($body, $expectedMessage) {
+        $response = $this->makeRequest('POST', '/addressbooks/' . $this->userTestId2 . '.json', $body);
+
+        $this->assertEquals(400, $response->status);
+        $this->assertStringContainsString($expectedMessage, $response->getBodyAsString());
+    }
+
+    static function rejectedAddressBookHomePosts() {
+        $source = ['_links' => ['self' => ['href' => '/addressbooks/54b64eadf6d7d8e41d263e0f/book1.json']]];
+
+        return [
+            'body not an object' => [[], 'A JSON object body is required'],
+            'address book without id' => [['dav:name' => 'no id'], 'Missing id property in JSON request'],
+            'address book with an ill-typed id' => [['id' => 42], 'id must be a non-empty string'],
+            'subscription without id' => [['openpaas:source' => $source], 'Missing id property in JSON request']
+        ];
     }
 
     #[DataProvider('invalidAddressBookIds')]

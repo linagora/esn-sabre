@@ -355,7 +355,7 @@ class Plugin extends \Sabre\CalDAV\Plugin {
         if ($node instanceof \Sabre\CalDAV\ICalendarObjectContainer) {
             return $this->getCalendarObjectHandler()->getCalendarObjectsBySyncToken($path, $node, $jsonData);
         }
-        return [400, null];
+        throw new DAV\Exception\BadRequest('sync-token is only supported on calendars and address books');
     }
 
     private function handleCalendarObjectReport($path, $node, $jsonData) {

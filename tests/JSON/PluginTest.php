@@ -2051,6 +2051,7 @@ END:VCALENDAR
         $response = $this->request($request);
 
         $this->assertEquals(400, $response->status);
+        $this->assertStringContainsString('A subscription source must not be a shared instance of a calendar', $response->getBodyAsString());
         $this->assertCount(1, $this->caldavBackend->getSubscriptionsForUser($this->cal['principaluri']));
     }
 
@@ -3519,6 +3520,7 @@ END:VCALENDAR
             'decimal number' => [1.5],
             'non-numeric URL suffix' => ['http://sabre.io/ns/sync/abc'],
             'above the current token' => [999999],
+            'array' => [[1]],
             'too long for an integer' => ['99999999999999999999999'],
         ];
     }
@@ -3533,7 +3535,10 @@ END:VCALENDAR
         ));
         $request->setBody(json_encode(['sync-token' => $syncToken]));
 
-        $this->assertEquals(400, $this->request($request)->status);
+        $response = $this->request($request);
+
+        $this->assertEquals(400, $response->status);
+        $this->assertStringContainsString('Invalid or unknown sync token', $response->getBodyAsString());
     }
 
     function testSyncTokenUrlFormatWithTrailingSlash() {
@@ -4062,7 +4067,10 @@ END:VCALENDAR
 
     #[\PHPUnit\Framework\Attributes\DataProvider('neverIssuedAddressBookSyncTokens')]
     function testAddressBookSyncTokenNeverIssuedReturns400($syncToken) {
-        $this->assertEquals(400, $this->addressBookSyncTokenRequest($syncToken)->status);
+        $response = $this->addressBookSyncTokenRequest($syncToken);
+
+        $this->assertEquals(400, $response->status);
+        $this->assertStringContainsString('Invalid or unknown sync token', $response->getBodyAsString());
     }
 
     function testAddressBookSyncTokenUrlFormat() {
@@ -4124,6 +4132,31 @@ END:VCALENDAR
         $response = $this->request($request);
 
         $this->assertEquals(400, $response->status);
+    }
+
+    public static function rejectedCalendarHomePosts(): array {
+        $source = ['href' => '/calendars/54b64eadf6d7d8e41d263e0e/publicCal1.json'];
+
+        return [
+            'calendar without id' => [['dav:name' => 'no id'], 'Missing id property in JSON request'],
+            'calendar with an unsafe id' => [['id' => 'a/b'], 'id must be a non-empty string or a non-zero integer'],
+            'calendar with an ill-typed name' => [['id' => 'ID', 'dav:name' => []], 'dav:name must be a string'],
+            'calendar with an XML-illegal name' => [['id' => 'ID', 'dav:name' => "a\x01"], 'dav:name contains characters not allowed in XML'],
+            'calendar with an ill-typed order' => [['id' => 'ID', 'apple:order' => 'first'], 'apple:order must be an integer'],
+            'subscription without id' => [['calendarserver:source' => $source], 'Missing id property in JSON request'],
+            'subscription with a string source' => [['id' => 'ID', 'calendarserver:source' => $source['href']],
+                'calendarserver:source must be an object containing a non-empty href string'],
+            'subscription to a calendar home' => [['id' => 'ID', 'calendarserver:source' => ['href' => '/calendars/54b64eadf6d7d8e41d263e0e.json']],
+                'A subscription source must be a calendar'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('rejectedCalendarHomePosts')]
+    function testRejectedCalendarHomePostTellsWhatIsWrong($body, $expectedMessage) {
+        $response = $this->makeRequest('POST', '/calendars/54b64eadf6d7d8e41d263e0f.json', $body);
+
+        $this->assertEquals(400, $response->status);
+        $this->assertStringContainsString($expectedMessage, $response->getBodyAsString());
     }
 
     function testCreateCalendarWithIntegerIdIsStillAccepted() {

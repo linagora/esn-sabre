@@ -8,6 +8,7 @@ use ESN\CalDAV\VideoConferenceDecorator;
 use \Sabre\VObject;
 use \Sabre\VObject\ITip\Message;
 use \Sabre\DAV;
+use ESN\Utils\ComponentNamedProperties;
 use ESN\Utils\Utils;
 use ESN\DAV\Sharing\Plugin as SharingPlugin;
 
@@ -175,8 +176,15 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
             return null;
         }
 
+        if (!$document instanceof VObject\Component\VCalendar) {
+            return null;
+        }
+
+        // Local delivery bypasses calendarObjectChange, where PUT drops these properties.
+        ComponentNamedProperties::removeFrom($document);
+
         // The delivery only handles VEVENT messages (component = 'VEVENT').
-        return $document instanceof VObject\Component\VCalendar && $document->select('VEVENT') ? $document : null;
+        return $document->select('VEVENT') ? $document : null;
     }
 
     // The stored copy is looked up by the payload uid, while the broker merges every component

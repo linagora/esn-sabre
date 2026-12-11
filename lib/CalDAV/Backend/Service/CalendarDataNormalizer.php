@@ -118,7 +118,7 @@ class CalendarDataNormalizer {
             if (!isset($component->CLASS)) {
                 continue;
             }
-            $value = strtoupper((string) $component->CLASS);
+            $value = Utils::normalizeClassification($component->CLASS);
             if ($classification === null
                 || (Utils::isPrivateClassification($value) && !Utils::isPrivateClassification($classification))) {
                 $classification = $value;

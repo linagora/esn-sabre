@@ -577,6 +577,43 @@ ICS;
         $this->assertFalse(isset($result->VEVENT->LOCATION));
     }
 
+    function testIsPrivateClassificationIgnoresCaseAndSurroundingWhitespace() {
+        $this->assertTrue(Utils::isPrivateClassification(' PRIVATE '));
+        $this->assertTrue(Utils::isPrivateClassification("\tconfidential "));
+        $this->assertFalse(Utils::isPrivateClassification(' PUBLIC '));
+        $this->assertFalse(Utils::isPrivateClassification(null));
+    }
+
+    function testHidePrivateEventInfoForUserMasksPrivateClassSurroundedByWhitespace() {
+        $vcalendar = \Sabre\VObject\Reader::read(join("\r\n", [
+            'BEGIN:VCALENDAR',
+            'VERSION:2.0',
+            'BEGIN:VEVENT',
+            'UID:e',
+            'DTSTART:20350105T090000Z',
+            'RRULE:FREQ=WEEKLY',
+            'CLASS:PRIVATE',
+            'END:VEVENT',
+            'BEGIN:VEVENT',
+            'UID:e',
+            'RECURRENCE-ID:20350112T090000Z',
+            'DTSTART:20350112T120000Z',
+            'CLASS: PRIVATE ',
+            'SUMMARY:S3CR3T stand-up',
+            'END:VEVENT',
+            'END:VCALENDAR',
+            ''
+        ]));
+        $node = new class {
+            public function getOwner() { return 'principals/users/owner'; }
+        };
+
+        $served = Utils::hidePrivateEventInfoForUser($vcalendar, $node, 'principals/users/other')->serialize();
+
+        $this->assertStringNotContainsString('S3CR3T', $served);
+        $this->assertSame(2, substr_count($served, 'SUMMARY:Busy'));
+    }
+
     function testHidePrivateEventInfoForUserRemovesNestedComponents() {
         $icalData = join("\r\n", [
             'BEGIN:VCALENDAR',

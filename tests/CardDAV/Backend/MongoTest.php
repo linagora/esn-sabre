@@ -209,6 +209,28 @@ class MongoTest extends AbstractDatabaseTestBase {
         $this->assertEquals(['other'], array_column($remaining, 'uri'));
     }
 
+    function testResubscriptionWithAnExtraPathSegmentDoesNotRestoreHiddenDelegation() {
+        $principal = 'principals/users/user2';
+        $this->backend->updateInvites($this->bookId, [new \Sabre\DAV\Xml\Element\Sharee([
+            'href' => 'mailto:user2@example.org',
+            'principal' => $principal,
+            'access' => SPlugin::ACCESS_READWRITE,
+            'inviteStatus' => SPlugin::INVITE_ACCEPTED
+        ])]);
+        $shared = $this->backend->getSharedAddressBooksForUser($principal)[0];
+        $this->backend->deleteSharedAddressBook($shared['id']);
+
+        $this->backend->createSubscription($principal, 'resubscribed', [
+            '{http://open-paas.org/contacts}source' => new \Sabre\DAV\Xml\Property\Href('addressbooks/user1/book1/extra'),
+            '{DAV:}acl' => ['dav:read']
+        ]);
+
+        $this->assertCount(0, $this->backend->getSharedAddressBooksForUser($principal));
+        $subscriptions = $this->backend->getSubscriptionsForUser($principal);
+        $this->assertCount(1, $subscriptions);
+        $this->assertEquals('public', $subscriptions[0]['{http://open-paas.org/contacts}subscription-type']);
+    }
+
     function testResubscriptionDoesNotRestoreRevokedDelegation() {
         $principal = 'principals/users/user2';
         $sharee = new \Sabre\DAV\Xml\Element\Sharee([

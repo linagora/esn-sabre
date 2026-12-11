@@ -17,7 +17,7 @@ class AddressBook extends \Sabre\CardDAV\AddressBook implements \ESN\DAV\ISortab
         $obj = $this->carddavBackend->getCard($this->addressBookInfo['id'], $uri);
         if (!$obj) throw new \Sabre\DAV\Exception\NotFound('Card not found');
         $obj['acl'] = $this->getChildACL();
-        return new \Sabre\CardDAV\Card($this->carddavBackend, $this->addressBookInfo, (array) $obj);
+        return new Card($this->carddavBackend, $this->addressBookInfo, (array) $obj);
     }
 
     /**
@@ -110,7 +110,7 @@ class AddressBook extends \Sabre\CardDAV\AddressBook implements \ESN\DAV\ISortab
         $children = [];
         foreach($objs as $obj) {
             $obj['acl'] = $childACL;
-            $children[] = new \Sabre\CardDAV\Card($this->carddavBackend,$this->addressBookInfo,$obj);
+            $children[] = new Card($this->carddavBackend,$this->addressBookInfo,$obj);
         }
         return $children;
     }

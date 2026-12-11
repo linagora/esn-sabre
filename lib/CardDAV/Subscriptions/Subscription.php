@@ -55,25 +55,26 @@ class Subscription extends Collection implements ISubscription, IAddressBook, IS
     private $sourcePublicRight = null;
 
     /**
-     * Whether the source belongs to a user of a domain of the subscriber
+     * Principal uri of the owner of the source, a user or a team address book of a domain of the subscriber
      *
-     * @var bool
+     * @var string|null
      */
-    private $sourceInSubscriberDomain;
+    private $sourceOwnerPrincipalUri;
 
     /**
      * Constructor
      *
      * @param SubscriptionSupport $carddavBackend
      * @param array $subscriptionInfo
-     * @param bool $sourceInSubscriberDomain false when the source belongs to another domain: a subscription stored
-     *             before the domains were isolated, or whose source owner changed domain since, then reads nothing
+     * @param string|null $sourceOwnerPrincipalUri null when the source belongs to another domain, or to no known
+     *             owner: a subscription stored before the domains were isolated, or whose source owner changed domain
+     *             since, then reads nothing
      */
-    function __construct(SubscriptionSupport $carddavBackend, array $subscriptionInfo, bool $sourceInSubscriberDomain) {
+    function __construct(SubscriptionSupport $carddavBackend, array $subscriptionInfo, ?string $sourceOwnerPrincipalUri) {
 
         $this->carddavBackend = $carddavBackend;
         $this->subscriptionInfo = $subscriptionInfo;
-        $this->sourceInSubscriberDomain = $sourceInSubscriberDomain;
+        $this->sourceOwnerPrincipalUri = $sourceOwnerPrincipalUri;
 
         $required = [
             'id',
@@ -219,35 +220,18 @@ class Subscription extends Collection implements ISubscription, IAddressBook, IS
      * @return array|null
      */
     protected function getSourceAddressBookInfo() {
-        $sourceKey = '{http://open-paas.org/contacts}source';
-        if (!$this->sourceInSubscriberDomain || !isset($this->subscriptionInfo[$sourceKey])) {
+        $source = $this->sourcePath();
+        if ($source === null) {
             return null;
         }
 
-        // Parse the source URL to extract principalUri and addressbook URI
-        // Format: /addressbooks/{principalId}/{addressbookUri}
-        $sourcePath = $this->subscriptionInfo[$sourceKey];
-        $parts = explode('/', trim($sourcePath, '/'));
-
-        if (count($parts) < 3 || $parts[0] !== 'addressbooks') {
-            error_log("Invalid subscription source format: " . $sourcePath);
-            return null;
+        // Not getAddressBooksForUser: it would provision default address books for the source owner, a team included
+        $addressbook = $this->carddavBackend->getAddressBook($this->sourceOwnerPrincipalUri, $source->uri);
+        if (!$addressbook) {
+            error_log("Source address book not found for subscription: " . $this->subscriptionInfo['{http://open-paas.org/contacts}source']);
         }
 
-        $principalId = $parts[1];
-        $addressbookUri = $parts[2];
-        $principalUri = 'principals/users/' . $principalId;
-
-        // Get the source address book
-        $addressbooks = $this->carddavBackend->getAddressBooksForUser($principalUri);
-        foreach ($addressbooks as $addressbook) {
-            if ($addressbook['uri'] === $addressbookUri) {
-                return $addressbook;
-            }
-        }
-
-        error_log("Source address book not found for subscription: " . $sourcePath);
-        return null;
+        return $addressbook;
     }
 
     /**
@@ -607,22 +591,29 @@ class Subscription extends Collection implements ISubscription, IAddressBook, IS
     }
 
     private function readSourcePublicRight(): ?string {
-        if (!$this->sourceInSubscriberDomain) {
-            return null;
-        }
-
-        // Same resolution as getSourceAddressBookInfo
-        $parts = explode('/', trim($this->subscriptionInfo['{http://open-paas.org/contacts}source'], '/'));
-        if (count($parts) < 3 || $parts[0] !== 'addressbooks') {
+        $source = $this->sourcePath();
+        if ($source === null) {
             return null;
         }
 
         $found = $this->carddavBackend->getAddressBooksByPrincipalAndUri([
-            [ 'principaluri' => 'principals/users/' . $parts[1], 'uri' => $parts[2] ]
+            [ 'principaluri' => $this->sourceOwnerPrincipalUri, 'uri' => $source->uri ]
         ]);
         $publicRight = $found[0]['public_right'] ?? null;
 
         return is_string($publicRight) ? $publicRight : null;
+    }
+
+    /**
+     * The source of this subscription, null when it cannot be read: malformed, or of no owner of the domain of the
+     * subscriber.
+     */
+    private function sourcePath(): ?SubscriptionSourcePath {
+        if ($this->sourceOwnerPrincipalUri === null) {
+            return null;
+        }
+
+        return SubscriptionSourcePath::parse($this->subscriptionInfo['{http://open-paas.org/contacts}source'] ?? null);
     }
 
 }

@@ -6,6 +6,7 @@ use \ESN\Utils\Utils as Utils;
 use \ESN\DAV\Sharing\Plugin as SPlugin;
 use \ESN\DAV\SortOrder;
 use \ESN\CardDAV\ContactSort;
+use \ESN\CardDAV\Card;
 
 #[\AllowDynamicProperties]
 class SharedAddressBook extends \Sabre\CardDAV\AddressBook implements \ESN\DAV\ISortableCollection, ISharedAddressBook, \ESN\CardDAV\IContactsPageAddressBook {
@@ -48,8 +49,8 @@ class SharedAddressBook extends \Sabre\CardDAV\AddressBook implements \ESN\DAV\I
                 break;
         }
 
-        // If user is delegated from another user, he can change delegated address book properties
-        if (Utils::isUserPrincipal($this->addressBookInfo['share_owner'])) {
+        // If user is delegated from another user or a team, he can change delegated address book properties
+        if (Utils::isUserPrincipal($this->addressBookInfo['share_owner']) || $this->isTeamAddressBook()) {
             $acl[] = [
                 'privilege' => '{DAV:}write-properties',
                 'principal' => $this->getOwner(),
@@ -73,7 +74,7 @@ class SharedAddressBook extends \Sabre\CardDAV\AddressBook implements \ESN\DAV\I
 
         // Pass source address book info to Card so CRUD operations work on the source
         $sourceAddressBookInfo = $this->getSourceAddressBookInfo();
-        return new \Sabre\CardDAV\Card($this->carddavBackend, $sourceAddressBookInfo, (array) $obj);
+        return new Card($this->carddavBackend, $sourceAddressBookInfo, (array) $obj);
     }
 
     function getChildren($offset = 0, $limit = 0, $sort = null, $filters = null) {
@@ -86,7 +87,7 @@ class SharedAddressBook extends \Sabre\CardDAV\AddressBook implements \ESN\DAV\I
         $sourceAddressBookInfo = $this->getSourceAddressBookInfo();
         foreach($objs as $obj) {
             $obj['acl'] = $this->getChildACL();
-            $children[] = new \Sabre\CardDAV\Card($this->carddavBackend, $sourceAddressBookInfo, $obj);
+            $children[] = new Card($this->carddavBackend, $sourceAddressBookInfo, $obj);
         }
         return $children;
     }
@@ -101,7 +102,7 @@ class SharedAddressBook extends \Sabre\CardDAV\AddressBook implements \ESN\DAV\I
         $sourceAddressBookInfo = $this->getSourceAddressBookInfo();
         foreach($objs as $obj) {
             $obj['acl'] = $this->getChildACL();
-            $children[] = new \Sabre\CardDAV\Card($this->carddavBackend, $sourceAddressBookInfo, $obj);
+            $children[] = new Card($this->carddavBackend, $sourceAddressBookInfo, $obj);
         }
         return $children;
     }
@@ -270,6 +271,10 @@ class SharedAddressBook extends \Sabre\CardDAV\AddressBook implements \ESN\DAV\I
 
     function getShareOwner() {
         return $this->addressBookInfo['share_owner'];
+    }
+
+    function isTeamAddressBook(): bool {
+        return Utils::isTeamAddressBookPrincipal($this->getShareOwner());
     }
 
     /**

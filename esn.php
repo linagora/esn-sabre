@@ -31,6 +31,7 @@ define('PRINCIPALS_USERS', 'principals/users');
 define('PRINCIPALS_TECHNICAL_USER', 'principals/technicalUser');
 define('PRINCIPALS_RESOURCES', 'principals/resources');
 define('PRINCIPALS_TEAM_CALENDARS', 'principals/team-calendars');
+define('PRINCIPALS_TEAM_ADDRESSBOOKS', 'principals/team-addressbooks');
 define('PRINCIPALS_DOMAINS', 'principals/domains');
 define('JSON_ROOT', 'json');
 
@@ -84,7 +85,6 @@ try {
 
 
 // Backends
-$addressbookBackend = new ESN\CardDAV\Backend\Esn($sabreDb);
 $server = null;
 $principalBackend = new ESN\DAVACL\PrincipalBackend\Mongo($esnDb);
 
@@ -92,6 +92,7 @@ if (principalPrivacyEnabled()) {
     $principalBackend = new ESN\DAVACL\PrincipalBackend\PrivatePrincipalBackend($principalBackend, currentPrincipalProvider($server));
 }
 
+$addressbookBackend = new ESN\CardDAV\Backend\Esn($sabreDb, $principalBackend);
 $schedulingObjectTTLInDays = $dbConfig['schedulingObjectTTLInDays'] ?? 56;
 $calendarBackend = new ESN\CalDAV\Backend\Esn($sabreDb, $principalBackend, $schedulingObjectTTLInDays);
 $calendarRoot = new ESN\CalDAV\CalendarRoot($principalBackend, $calendarBackend, $esnDb);
@@ -102,6 +103,7 @@ $tree = [
       new ESN\CalDAV\Principal\Collection($principalBackend, PRINCIPALS_USERS),
       new ESN\CalDAV\Principal\ResourceCollection($principalBackend, PRINCIPALS_RESOURCES),
       new ESN\CalDAV\Principal\TeamCalendarCollection($principalBackend, PRINCIPALS_TEAM_CALENDARS),
+      new Sabre\DAVACL\PrincipalCollection($principalBackend, PRINCIPALS_TEAM_ADDRESSBOOKS),
       new Sabre\CalDAV\Principal\Collection($principalBackend, PRINCIPALS_TECHNICAL_USER),
       new Sabre\CalDAV\Principal\Collection($principalBackend, PRINCIPALS_DOMAINS)
     ]),

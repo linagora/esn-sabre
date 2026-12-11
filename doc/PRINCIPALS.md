@@ -16,6 +16,7 @@ ACL, email and scheduling behaviour.
 | Users | `principals/users/{id}` | `users` | `ESN\CalDAV\Principal\PrincipalUser` | member of domains | yes (real mailbox) |
 | Resources | `principals/resources/{id}` | `resources` | `ESN\CalDAV\Principal\PrincipalResource` | no | yes (synthetic) |
 | Team calendars | `principals/team-calendars/{id}` | `team_calendars` | `ESN\CalDAV\Principal\PrincipalTeamCalendar` | no | yes (synthetic or explicit) |
+| Team address books | `principals/team-addressbooks/{id}` | `team_addressbooks` | Sabre default `Sabre\DAVACL\Principal` | no | no |
 | Domains | `principals/domains/{id}` | `domains` | Sabre default `Sabre\DAVACL\Principal` | yes (group of users) | no |
 | Technical user | `principals/technicalUser` | — (virtual) | — (collection mount only) | no | no |
 
@@ -28,6 +29,7 @@ The four database-backed types are enumerated by the `collectionMap` in
 'users'          => $this->db->users,
 'resources'      => $this->db->resources,
 'team-calendars' => $this->db->team_calendars,
+'team-addressbooks' => $this->db->team_addressbooks,
 'domains'        => $this->db->domains,
 ```
 
@@ -44,6 +46,7 @@ Principal collections are mounted in `esn.php` under a single
 define('PRINCIPALS_USERS',          'principals/users');
 define('PRINCIPALS_RESOURCES',      'principals/resources');
 define('PRINCIPALS_TEAM_CALENDARS', 'principals/team-calendars');
+define('PRINCIPALS_TEAM_ADDRESSBOOKS', 'principals/team-addressbooks');
 define('PRINCIPALS_TECHNICAL_USER', 'principals/technicalUser');
 define('PRINCIPALS_DOMAINS',        'principals/domains');
 ```
@@ -52,6 +55,8 @@ Only four of them are registered in the `principalCollectionSet` used for
 RFC 3744 principal search — `users`, `resources`, `team-calendars`, `domains`.
 `technicalUser` is deliberately excluded from the search set and instead
 registered in `adminPrincipals[]`, which grants it full ACL access everywhere.
+`team-addressbooks` is not searchable either: see
+[Team Address Books](TEAM-ADDRESSBOOK.md).
 
 ## Users
 

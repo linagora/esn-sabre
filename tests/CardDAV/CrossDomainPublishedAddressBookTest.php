@@ -3,6 +3,7 @@
 namespace ESN\CardDAV;
 
 use ESN\Utils\AuthTenant;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 require_once ESN_TEST_BASE. '/CardDAV/PluginTestBase.php';
 
@@ -14,6 +15,7 @@ class CrossDomainPublishedAddressBookTest extends PluginTestBase {
 
     const OTHER_DOMAIN_ID = '54b64eadf6d7d8e41d263f7b';
     const OTHER_USER_ID = '54b64eadf6d7d8e41d263f01';
+    const REMOVED_USER_ID = '54b64eadf6d7d8e41d263fff';
 
     const CARD = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:card\r\nFN:Published card\r\nEND:VCARD\r\n";
 
@@ -106,28 +108,70 @@ class CrossDomainPublishedAddressBookTest extends PluginTestBase {
     }
 
     function testACardChangeIsNotPublishedToASubscriberOfAnotherDomain() {
-        foreach ([[self::OTHER_USER_ID, 'other domain'], [$this->userTestId2, 'same domain']] as [$subscriber, $name]) {
-            $this->carddavBackend->createSubscription('principals/users/' . $subscriber, 'sub', [
-                '{DAV:}displayname' => $name,
-                '{http://open-paas.org/contacts}source' => new \Sabre\DAV\Xml\Property\Href(ltrim($this->bookPath(), '/'), false)
-            ]);
-        }
-        $published = [];
-        $publisher = $this->createMock(\ESN\Publisher\Publisher::class);
-        $publisher->method('publish')->willReturnCallback(function ($topic, $message) use (&$published) {
-            $published[] = json_decode($message, true);
-        });
-        $this->server->addPlugin(new \ESN\Publisher\CardDAV\ContactRealTimePlugin($publisher));
+        $this->subscribe(self::OTHER_USER_ID);
+        $this->subscribe($this->userTestId2);
+        $published = $this->recordPublishedMessages();
         $this->authenticateAs($this->userTestId1, SERVER_MOCK_DOMAIN_ID);
 
-        $request = $this->rawRequest('PUT', $this->bookPath() . '/card.vcf');
-        $request->setBody(str_replace('Published card', 'Updated card', self::CARD));
-        $this->assertEquals(204, $this->request($request)->status);
+        $this->assertEquals(204, $this->updateCard()->status);
 
-        $owners = array_column($published, 'owner');
+        $owners = array_column($published->getArrayCopy(), 'owner');
         $this->assertContains('principals/users/' . $this->userTestId1, $owners);
         $this->assertContains('principals/users/' . $this->userTestId2, $owners);
         $this->assertNotContains('principals/users/' . self::OTHER_USER_ID, $owners);
+    }
+
+    static function unresolvableSubscribers(): array {
+        return [
+            'user removed' => ['principals/users/' . self::REMOVED_USER_ID],
+            'id which is not an ObjectId' => ['principals/users/legacy'],
+            'principal without id' => ['principals/users']
+        ];
+    }
+
+    #[DataProvider('unresolvableSubscribers')]
+    function testACardChangeIsPublishedDespiteASubscriberWhichDoesNotResolve(string $principalUri) {
+        $this->subscribe(self::REMOVED_USER_ID);
+        $this->sabredb->addressbooksubscriptions->updateOne(
+            ['principaluri' => 'principals/users/' . self::REMOVED_USER_ID],
+            ['$set' => ['principaluri' => $principalUri]]
+        );
+        $this->subscribe($this->userTestId2);
+        $published = $this->recordPublishedMessages();
+        $this->authenticateAs($this->userTestId1, SERVER_MOCK_DOMAIN_ID);
+        $reachableOwners = ['principals/users/' . $this->userTestId1, 'principals/users/' . $this->userTestId2];
+
+        $this->assertEquals(204, $this->updateCard()->status);
+        $this->assertEquals($reachableOwners, array_column($published->getArrayCopy(), 'owner'));
+
+        $published->exchangeArray([]);
+        $this->assertEquals(204, $this->request($this->rawRequest('DELETE', $this->bookPath() . '/card.vcf'))->status);
+        $this->assertEquals($reachableOwners, array_column($published->getArrayCopy(), 'owner'));
+    }
+
+    private function subscribe(string $userId) {
+        $this->carddavBackend->createSubscription('principals/users/' . $userId, 'sub', [
+            '{DAV:}displayname' => 'subscription',
+            '{http://open-paas.org/contacts}source' => new \Sabre\DAV\Xml\Property\Href(ltrim($this->bookPath(), '/'), false)
+        ]);
+    }
+
+    private function recordPublishedMessages(): \ArrayObject {
+        $published = new \ArrayObject();
+        $publisher = $this->createMock(\ESN\Publisher\Publisher::class);
+        $publisher->method('publish')->willReturnCallback(function ($topic, $message) use ($published) {
+            $published[] = json_decode($message, true);
+        });
+        $this->server->addPlugin(new \ESN\Publisher\CardDAV\ContactRealTimePlugin($publisher));
+
+        return $published;
+    }
+
+    private function updateCard() {
+        $request = $this->rawRequest('PUT', $this->bookPath() . '/card.vcf');
+        $request->setBody(str_replace('Published card', 'Updated card', self::CARD));
+
+        return $this->request($request);
     }
 
     private function bookPath(): string {

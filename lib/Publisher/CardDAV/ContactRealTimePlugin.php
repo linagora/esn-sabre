@@ -135,13 +135,13 @@ class ContactRealTimePlugin extends \ESN\Publisher\RealTimePlugin {
         $this->createMessage($topic, ['path' => $sourcePath, 'owner' => $addressBook->getOwner()] + $cardMessage);
 
         foreach ($addressBook->getSubscribedAddressBooks() as $mirror) {
-            $principalUriExploded = explode('/', $mirror['principaluri']);
-            if (!$this->isHomeOfThisDomain($principalUriExploded[2])) {
+            $homeName = explode('/', $mirror['principaluri'])[2] ?? '';
+            if (!$this->isHomeReachable($homeName)) {
                 continue;
             }
 
             $this->createMessage($topic, [
-                'path'       => 'addressbooks/'.$principalUriExploded[2].'/'.$mirror['uri'].'/'.$cardName,
+                'path'       => 'addressbooks/'.$homeName.'/'.$mirror['uri'].'/'.$cardName,
                 'sourcePath' => $sourcePath,
                 'owner'      => $mirror['principaluri']
             ] + $cardMessage);
@@ -152,12 +152,17 @@ class ContactRealTimePlugin extends \ESN\Publisher\RealTimePlugin {
 
     /**
      * A mirror stored before the domains were isolated, or whose owner changed domain since, can belong to a user of
-     * another domain: the address book home of such a user cannot be reached, and the card is not published to it.
+     * another domain, and it can outlive its user: the address book home of such a user cannot be reached, and the card
+     * is not published to it. The card is already written: an unreachable mirror must not fail the request.
      */
-    private function isHomeOfThisDomain(string $homeName): bool {
+    private function isHomeReachable(string $homeName): bool {
+        if ($homeName === '') {
+            return false;
+        }
+
         try {
             $this->server->tree->getNodeForPath('/addressbooks/' . $homeName);
-        } catch (\Sabre\DAV\Exception\Forbidden $e) {
+        } catch (\Sabre\DAV\Exception\Forbidden | \Sabre\DAV\Exception\NotFound $e) {
             return false;
         }
 

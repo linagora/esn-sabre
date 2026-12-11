@@ -72,7 +72,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 
 ### Security
 
- - Fix events, tasks and journals whose `CLASS` is `PRIVATE` or `CONFIDENTIAL` surrounded by whitespace (`CLASS: PRIVATE `) being served in full to delegates, sharees, public readers and subscribers. Migration 10 repairs the stored classification of the existing ones, see [doc/storage/MIGRATIONS.md](doc/storage/MIGRATIONS.md) (#1004)
+ - Fix events, tasks and journals whose `CLASS` is `PRIVATE` or `CONFIDENTIAL` surrounded by whitespace (`CLASS: PRIVATE `) being served in full to delegates, sharees, public readers and subscribers (#1004)
  - Fix users enumerating the event UIDs stored in someone else's calendars through the JSON REPORT on a calendar home: the `uid` must now be a non-empty string (`400` otherwise), and an event the user cannot read answers `404` like a missing one (#821)
  - Fix a team calendar member taking over another member's personal event: an organizer handover is no longer accepted from a copy of the event in a team calendar that reuses its UID (#819)
  - Fix a team calendar member taking over another member's event by rewriting the UID of an older object of the team calendar: a `PUT` that changes the UID of a team calendar object is now refused, and the team calendar UID guards also apply to tasks (`VTODO`) and journals (`VJOURNAL`), which could change their UID or reuse one already held in the calendar (#919, #924)

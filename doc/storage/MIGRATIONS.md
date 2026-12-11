@@ -122,13 +122,3 @@ Contact payloads, ETags, modification times, sync tokens and change history rema
 the vCard payload is unchanged, so concurrent DAV updates keep their value. Contacts are read in `_id` order and
 updated in batches of at most 500. Missing or invalid vCard data is skipped with a WARNING containing the contact ID,
 and is not retried once version `9` is saved.
-
-## Version 10 — Recompute the classification of private components padded with whitespace
-
-Upgrades database version `9` to `10`. A component whose private `CLASS` is surrounded by whitespace (`CLASS: PRIVATE `)
-used not to be seen as private: the object was stored with the padded value, or with the `CLASS` of another component,
-and served unsanitised to sharees, delegates, public readers and subscribers (#1004). The repair of
-[version 5](#version-5--recompute-the-classification-of-private-overrides-again) runs again, storing the trimmed value.
-
-Replicas still running the older code keep storing such objects, so during the rollout set
-`SABRE_MIGRATE_ON_STARTUP=false` until every replica runs the new code, then run `php scripts/migrate-database.php`.

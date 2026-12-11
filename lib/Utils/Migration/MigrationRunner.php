@@ -8,7 +8,6 @@ use ESN\CalDAV\Migration\Version0005RecomputePrivateOverrideClassificationAgain;
 use ESN\CalDAV\Migration\Version0006CreateTimeRangeByEndIndex;
 use ESN\CalDAV\Migration\Version0007RemapSharedInstanceSubscriptions;
 use ESN\CalDAV\Migration\Version0008RecomputeRecurringWindowsPast2038;
-use ESN\CalDAV\Migration\Version0010RecomputePaddedPrivateClassification;
 use ESN\CardDAV\Migration\Version0001BackfillContactSortFields;
 use ESN\CardDAV\Migration\Version0009BackfillContactEmails;
 use ESN\DAV\Migration\Version0004BackfillChangeDates;
@@ -32,7 +31,6 @@ class MigrationRunner
             7 => new Version0007RemapSharedInstanceSubscriptions(),
             8 => new Version0008RecomputeRecurringWindowsPast2038(),
             9 => new Version0009BackfillContactEmails(),
-            10 => new Version0010RecomputePaddedPrivateClassification(),
         ];
     }
 

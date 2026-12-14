@@ -22,7 +22,7 @@ ACL, email and scheduling behaviour.
 
 `{id}` is always a MongoDB `ObjectId`.
 
-The four database-backed types are enumerated by the `collectionMap` in
+The database-backed principal types are enumerated by the `collectionMap` in
 `lib/DAVACL/PrincipalBackend/Mongo.php`:
 
 ```php

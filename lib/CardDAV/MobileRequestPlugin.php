@@ -117,6 +117,11 @@ class MobileRequestPlugin extends \ESN\JSON\BasePlugin {
         // Do not return address book if the query book ID is not owner ID
         if ($bookId !== $ownerId) return null;
 
+        // A team's address book already carries its own name, without an owner suffix.
+        if (\ESN\Utils\Utils::isTeamAddressBookPrincipal($addressBookNode->getShareOwner())) {
+            return $this->rebuildResponse($xmlResponse, $responseProps);
+        }
+
         $userPrincipal = $this->server->tree->getNodeForPath($addressBookNode->getShareOwner());
         $userDisplayName = XmlText::stripIllegalCharacters($userPrincipal->getDisplayName() ? $userPrincipal->getDisplayName() : current($userPrincipal->getProperties(['{http://sabredav.org/ns}email-address'])));
 

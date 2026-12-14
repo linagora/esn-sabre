@@ -447,7 +447,7 @@ class Plugin extends \ESN\JSON\BasePlugin {
      * address books.
      */
     private function matchesTeamAddressBookOptions(Sharing\SharedAddressBook $addressBook, $options): bool {
-        return $options->personal && $addressBook->isTeamAddressBook();
+        return !$options->public && $options->personal && $addressBook->isTeamAddressBook();
     }
 
     private function matchesSharedOptions($addressBook, $options): bool {

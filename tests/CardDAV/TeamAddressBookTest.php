@@ -113,6 +113,58 @@ class TeamAddressBookTest extends PluginTestBase {
         ], $hrefs);
     }
 
+    function testPublicFilterTakesPrecedenceOverPersonalForTeamDelegations() {
+        $this->provisionTeamAddressBook();
+        $this->shareAsTechnical($this->userTestEmail2, SPlugin::ACCESS_READ);
+        $this->actAsUser($this->userTestId2);
+
+        $this->assertCount(1, $this->teamAddressBooksListedFor($this->userTestId2));
+        $this->assertEmpty($this->listAddressBooks($this->userTestId2, 'public=true'));
+        $this->assertEmpty($this->listAddressBooks($this->userTestId2, 'public=true&personal=true'));
+    }
+
+    function testSharedFilterStillIncludesPrivateTeamDelegationsWithPublicAndPersonal() {
+        $this->provisionTeamAddressBook();
+        $this->shareAsTechnical($this->userTestEmail2, SPlugin::ACCESS_READ);
+        $this->actAsUser($this->userTestId2);
+
+        $books = $this->listAddressBooks($this->userTestId2, 'public=true&personal=true&shared=true');
+
+        $this->assertEquals([self::TEAM_BOOK_PATH . '.json'], array_column($books, 'openpaas:source'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('teamBookDisplayNames')]
+    function testMobileListingKeepsTheTeamAddressBookName(string $displayName) {
+        $this->provisionTeamAddressBook();
+        $this->shareAsTechnical($this->userTestEmail2, SPlugin::ACCESS_READ);
+        if ($displayName !== 'Sales partners') {
+            $this->assertEquals(204, $this->makeRequest('PROPPATCH', self::TEAM_BOOK_PATH . '.json', ['dav:name' => $displayName])->status);
+        }
+        $this->server->addPlugin(new MobileRequestPlugin());
+        $this->server->tree->getNodeForPath('principals')->addChild(
+            new \Sabre\DAVACL\PrincipalCollection($this->principalBackend, 'principals/team-addressbooks')
+        );
+        $this->actAsUser($this->userTestId2);
+
+        $response = $this->request(new \Sabre\HTTP\Request('PROPFIND', $this->mirrorPathOf($this->userTestId2), [
+            'Content-Type' => 'application/xml',
+            'Depth' => '0',
+            'User-Agent' => 'DAVdroid/1.10.1.1-ose (2/13/18; dav4android; okhttp3) Android/8.1.0'
+        ], '<d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/></d:prop></d:propfind>'));
+
+        $this->assertEquals(207, $response->status, $response->getBodyAsString());
+        $responses = $this->server->xml->expect('{DAV:}multistatus', $response->getBodyAsString())->getResponses();
+        $this->assertCount(1, $responses);
+        $this->assertSame($displayName, $responses[0]->getResponseProperties()[200]['{DAV:}displayname']);
+    }
+
+    static function teamBookDisplayNames(): array {
+        return [
+            'default name' => ['Sales partners'],
+            'renamed source' => ['Key accounts']
+        ];
+    }
+
     function testReaderReadsContactsButCannotModifyThem() {
         $this->provisionTeamAddressBook();
         $this->givenTeamCard();

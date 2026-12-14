@@ -9,11 +9,11 @@ require_once ESN_TEST_BASE . '/DAV/MongoFindCounter.php';
  */
 #[\AllowDynamicProperties]
 class EsnTest extends \PHPUnit\Framework\TestCase {
-    protected function getBackend() {
+    protected function getBackend($principalBackend = null) {
         $mc = new \MongoDB\Client(ESN_MONGO_SABREURI);
         $db = $mc->{ESN_MONGO_SABREDB};
         $db->drop();
-        return new Esn($db);
+        return new Esn($db, $principalBackend ?? $this->createStub(\Sabre\DAVACL\PrincipalBackend\BackendInterface::class));
     }
 
     function testGetAddressBooksForUserNoAddressBooks() {
@@ -70,6 +70,35 @@ class EsnTest extends \PHPUnit\Framework\TestCase {
         $this->checkAddressbook($anotherAddressBook, $books[0]);
         $this->checkAddressbook($collectedAddressBook, $books[1]);
         $this->checkAddressbook($contactAddressBook, $books[2]);
+    }
+
+    function testTeamDefaultAddressBookUsesThePrincipalIdAndDisplayName() {
+        $principalUri = 'principals/team-addressbooks/team';
+        $principalBackend = $this->createMock(\Sabre\DAVACL\PrincipalBackend\BackendInterface::class);
+        $principalBackend->expects($this->once())->method('getPrincipalByPath')
+            ->with($principalUri)
+            ->willReturn(['{DAV:}displayname' => 'Sales partners']);
+        $backend = $this->getBackend($principalBackend);
+
+        $books = $backend->getAddressBooksForUser($principalUri);
+
+        $this->assertSame(['team'], array_column($books, 'uri'));
+        $this->assertSame('Sales partners', $books[0]['{DAV:}displayname']);
+        $this->assertSame('team', $books[0]['{http://open-paas.org/contacts}type']);
+    }
+
+    function testEnsuringTeamDefaultAddressBookKeepsItsExistingName() {
+        $principalUri = 'principals/team-addressbooks/team';
+        $principalBackend = $this->createMock(\Sabre\DAVACL\PrincipalBackend\BackendInterface::class);
+        $principalBackend->expects($this->never())->method('getPrincipalByPath');
+        $backend = $this->getBackend($principalBackend);
+        $backend->createAddressBook($principalUri, 'team', ['{DAV:}displayname' => 'Renamed']);
+
+        $backend->ensureDefaultAddressBooks($principalUri);
+        $books = $backend->getAddressBooksForUser($principalUri);
+
+        $this->assertSame(['team'], array_column($books, 'uri'));
+        $this->assertSame('Renamed', $books[0]['{DAV:}displayname']);
     }
 
     function testEnsureDefaultAddressBooksCreatesTheMissingOnes() {

@@ -4,6 +4,8 @@ namespace ESN\CardDAV;
 
 use \Sabre\DAV\Sharing\Plugin as SPlugin;
 
+require_once ESN_TEST_BASE . '/DAV/MongoFindCounter.php';
+
 /**
  * @medium
  */
@@ -37,9 +39,35 @@ class AddressBookHomeTest extends \PHPUnit\Framework\TestCase {
                 ]
             ]
         ];
-        $this->carddavBackend = new \ESN\CardDAV\Backend\Esn($this->sabredb);
+        $this->carddavBackend = new \ESN\CardDAV\Backend\Esn($this->sabredb, $this->createStub(\Sabre\DAVACL\PrincipalBackend\BackendInterface::class));
 
         $this->books = new AddressBookHome($this->carddavBackend, $this->principal);
+    }
+
+    function testTeamHomeGrantsReadToAuthenticatedUsersWithoutDatabaseQueries() {
+        $home = new AddressBookHome($this->carddavBackend, ['uri' => 'principals/team-addressbooks/team']);
+
+        $addressBookQueries = \ESN\DAV\MongoFindCounter::count('addressbooks', function () use ($home, &$shareQueries, &$acl) {
+            $shareQueries = \ESN\DAV\MongoFindCounter::count('sharedaddressbooks', function () use ($home, &$acl) {
+                $acl = $home->getACL();
+            });
+        });
+
+        $this->assertSame([
+            ['privilege' => '{DAV:}all', 'principal' => '{DAV:}owner', 'protected' => true],
+            ['privilege' => '{DAV:}read', 'principal' => '{DAV:}authenticated', 'protected' => true]
+        ], $acl);
+        $this->assertSame(0, $addressBookQueries);
+        $this->assertSame(0, $shareQueries);
+    }
+
+    function testReadingTeamHomeACLDoesNotCreateItsDefaultAddressBook() {
+        $teamPrincipal = 'principals/team-addressbooks/team';
+        $home = new AddressBookHome($this->carddavBackend, ['uri' => $teamPrincipal]);
+
+        $home->getACL();
+
+        $this->assertSame([], $this->carddavBackend->getAddressBooksFor($teamPrincipal));
     }
 
     function testCreateExtendedCollectionWithoutAddressBookTypeThrowsInvalidResourceType() {

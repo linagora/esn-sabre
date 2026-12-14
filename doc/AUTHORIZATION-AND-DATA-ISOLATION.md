@@ -20,6 +20,7 @@ Detailed behavior is owned by the following documents in this repository:
 - [DAV Principals](PRINCIPALS.md) for principal types, properties, and
   discovery;
 - [Team Calendars](TEAM-CALENDAR.md) for team-calendar sharing and scheduling;
+- [Team Address Books](TEAM-ADDRESSBOOK.md) for team address book sharing;
 - [JSON API](JSON-API.md) for JSON routes, request payloads, and responses.
 
 When behavior changes, update this guide and the owning document in the same

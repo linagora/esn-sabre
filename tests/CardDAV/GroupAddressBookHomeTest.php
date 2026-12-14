@@ -21,7 +21,7 @@ class GroupAddressBookHomeTest extends \PHPUnit\Framework\TestCase {
         $this->sabredb = $mcsabre->{ESN_MONGO_SABREDB};
 
         $this->sabredb->drop();
-        $this->carddavBackend = new \ESN\CardDAV\Backend\Esn($this->sabredb);
+        $this->carddavBackend = new \ESN\CardDAV\Backend\Esn($this->sabredb, $this->createStub(\Sabre\DAVACL\PrincipalBackend\BackendInterface::class));
 
         $this->books = new GroupAddressBookHome($this->carddavBackend, [
             'uri' => 'principals/domains/' . self::DOMAIN_ID,

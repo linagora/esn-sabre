@@ -19,6 +19,8 @@ class CalendarRootTest extends \PHPUnit\Framework\TestCase {
     const DOMAIN_ID = '5a095e2c46b72521d03f6d75';
     const OTHER_DOMAIN_ID = '5a095e2c46b72521d03f6d76';
     const USER_ID = '54313fcc398fef406b0041b6';
+    const OTHER_USER_ID = '54313fcc398fef406b0041b9';
+    const UNKNOWN_USER_ID = '54313fcc398fef406b0041ba';
     const RESOURCE_ID = '82113fcc398fef406b0041b7';
     const OTHER_RESOURCE_ID = '82113fcc398fef406b0041b8';
     const TEAM_CALENDAR_ID = '64313fcc398fef406b0041b6';
@@ -94,6 +96,102 @@ class CalendarRootTest extends \PHPUnit\Framework\TestCase {
         $this->assertTrue($teamCalendar instanceof \ESN\CalDAV\CalendarHome);
         $this->assertEquals($teamCalendar->getName(), self::TEAM_CALENDAR_ID);
         $this->assertEquals($teamCalendar->getOwner(), 'principals/team-calendars/' . self::TEAM_CALENDAR_ID);
+    }
+
+    private function insertTenantDirectory() {
+        foreach ([self::USER_ID, self::OTHER_USER_ID] as $userId) {
+            $this->esndb->users->insertOne([
+                '_id' => new \MongoDB\BSON\ObjectId($userId),
+                'domains' => [['domain_id' => new \MongoDB\BSON\ObjectId(self::DOMAIN_ID)]]
+            ]);
+        }
+        $this->esndb->resources->insertOne([
+            '_id' => new \MongoDB\BSON\ObjectId(self::RESOURCE_ID),
+            'domain' => new \MongoDB\BSON\ObjectId(self::DOMAIN_ID)
+        ]);
+        $this->esndb->team_calendars->insertOne([
+            '_id' => new \MongoDB\BSON\ObjectId(self::TEAM_CALENDAR_ID),
+            'domainId' => new \MongoDB\BSON\ObjectId(self::DOMAIN_ID),
+            'domainName' => 'example.com',
+            'name' => 'sales',
+            'displayName' => 'Sales Team'
+        ]);
+    }
+
+    private function privateRoot(AuthTenant $authTenant, string $currentPrincipal) {
+        $privateBackend = new \ESN\DAVACL\PrincipalBackend\PrivatePrincipalBackend(
+            $this->principalBackend,
+            fn() => $currentPrincipal
+        );
+        $root = new CalendarRoot($privateBackend, $this->caldavBackend, $this->esndb);
+        $root->setAuthTenant($authTenant);
+
+        return $root;
+    }
+
+    private function ownersOf(array $homes): array {
+        return array_map(fn($home) => $home->getOwner(), $homes);
+    }
+
+    function testChildrenWithPrincipalPrivacyShouldListOnlyTheCallerHome() {
+        $this->insertTenantDirectory();
+
+        $root = $this->privateRoot(
+            new AuthTenant(self::USER_ID, self::DOMAIN_ID),
+            'principals/users/' . self::USER_ID
+        );
+
+        $this->assertEquals(['principals/users/' . self::USER_ID], $this->ownersOf($root->getChildren()));
+    }
+
+    function testChildrenWithPrincipalPrivacyShouldListOnlyTheResourceHomeForAResource() {
+        $this->insertTenantDirectory();
+
+        $root = $this->privateRoot(
+            new AuthTenant(self::RESOURCE_ID, self::DOMAIN_ID, \ESN\Utils\TenantType::Resources),
+            'principals/resources/' . self::RESOURCE_ID
+        );
+
+        $this->assertEquals(['principals/resources/' . self::RESOURCE_ID], $this->ownersOf($root->getChildren()));
+    }
+
+    function testChildrenWithPrincipalPrivacyShouldListNothingForACallerWithoutHome() {
+        $this->insertTenantDirectory();
+
+        $root = $this->privateRoot(
+            new AuthTenant(self::UNKNOWN_USER_ID, self::DOMAIN_ID),
+            'principals/users/' . self::UNKNOWN_USER_ID
+        );
+
+        $this->assertEquals([], $root->getChildren());
+    }
+
+    function testChildrenWithPrincipalPrivacyShouldKeepOtherHomesReachableByName() {
+        $this->insertTenantDirectory();
+
+        $root = $this->privateRoot(
+            new AuthTenant(self::USER_ID, self::DOMAIN_ID),
+            'principals/users/' . self::USER_ID
+        );
+
+        $this->assertEquals('principals/users/' . self::OTHER_USER_ID, $root->getChild(self::OTHER_USER_ID)->getOwner());
+        $this->assertEquals('principals/team-calendars/' . self::TEAM_CALENDAR_ID, $root->getChild(self::TEAM_CALENDAR_ID)->getOwner());
+    }
+
+    function testChildrenWithPrincipalPrivacyShouldListTheTenantForTheTechnicalUser() {
+        $this->insertTenantDirectory();
+
+        $root = $this->privateRoot(
+            new AuthTenant(self::USER_ID, self::DOMAIN_ID, \ESN\Utils\TenantType::Technical),
+            'principals/technicalUser'
+        );
+
+        $this->assertEquals([
+            'principals/users/' . self::USER_ID,
+            'principals/users/' . self::OTHER_USER_ID,
+            'principals/resources/' . self::RESOURCE_ID,
+            'principals/team-calendars/' . self::TEAM_CALENDAR_ID,
+        ], $this->ownersOf($root->getChildren()));
     }
 
     function testGetChild() {

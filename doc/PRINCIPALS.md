@@ -256,6 +256,11 @@ explicitly disabled. For non-technical callers it restricts
 for `principals/domains`, the caller's domain memberships. The technical user
 bypasses the whole layer.
 
+The calendar root follows the same rule: `PROPFIND /calendars/` with `Depth: 1`
+lists the caller's own calendar home only (`CalendarRoot::getChildren`). The
+technical user still gets every user, resource and team calendar home of its
+domain. Other homes stay reachable by name, under their own ACL.
+
 ### `calendar-user-type`
 
 There is **no per-type assignment** of `calendar-user-type`. None of the ESN

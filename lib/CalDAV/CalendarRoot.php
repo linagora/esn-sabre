@@ -2,7 +2,9 @@
 
 namespace ESN\CalDAV;
 use \ESN\DAVACL\PrincipalBackend\PrincipalDocumentLookup;
+use \ESN\DAVACL\PrincipalBackend\PrivatePrincipalBackend;
 use \ESN\Utils\AuthTenant;
+use \ESN\Utils\TenantType;
 
 
 #[\AllowDynamicProperties]
@@ -38,6 +40,8 @@ class CalendarRoot extends \Sabre\DAV\Collection {
         $domainId = $this->authTenant?->domainId;
         if (!$domainId)
             throw new \Sabre\DAV\Exception\Forbidden('Cross-domain calendar access is not allowed: null $authtenant');
+        if ($this->listsOnlyOwnHome())
+            return $this->ownHome();
         $userQuery = ['domains.domain_id' => new \MongoDB\BSON\ObjectId($domainId)];
         $res = $this->db->users->find($userQuery, [ 'projection' => ['_id' => 1 ]]);
         foreach ($res as $user) {
@@ -62,6 +66,24 @@ class CalendarRoot extends \Sabre\DAV\Collection {
         }
 
         return $homes;
+    }
+
+    /**
+     * The root lists the users, resources and team calendars of the tenant: with
+     * principal privacy, only the technical user gets that directory. Clients find
+     * their home through calendar-home-set, and other homes stay reachable by name.
+     */
+    private function listsOnlyOwnHome(): bool {
+        return $this->principalBackend instanceof PrivatePrincipalBackend
+            && $this->authTenant->tenantType !== TenantType::Technical;
+    }
+
+    private function ownHome(): array {
+        try {
+            return [$this->getChild($this->authTenant->userId)];
+        } catch (\Sabre\DAV\Exception\NotFound | \Sabre\DAV\Exception\Forbidden $e) {
+            return [];
+        }
     }
 
     public function getChild($name) {

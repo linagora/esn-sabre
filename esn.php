@@ -277,30 +277,30 @@ if (SABRE_ENV === SABRE_ENV_DEV) {
 $icsExportPlugin = new ESN\CalDAV\ICSExportPlugin();
 $server->addPlugin($icsExportPlugin);
 
-// Rabbit publisher plugins - use lazy AMQP connection (only opens when publish() is called)
-if (!empty($config['amqp']['host'])) {
-    // Pass config to AMQPPublisher - connection opens lazily on first publish()
-    $AMQPPublisher = new ESN\Publisher\AMQPPublisher($config['amqp']);
-    $eventRealTimePlugin = new ESN\Publisher\CalDAV\EventRealTimePlugin($AMQPPublisher, $calendarBackend);
+// Rabbit publisher plugins: through the side service publish API when configured, else over a lazy AMQP
+// connection (only opens when publish() is called)
+$publisher = ESN\Publisher\PublisherFactory::create($config['amqp'] ?? []);
+if ($publisher) {
+    $eventRealTimePlugin = new ESN\Publisher\CalDAV\EventRealTimePlugin($publisher, $calendarBackend);
     $server->addPlugin($eventRealTimePlugin);
 
-    $calendarRealTimePlugin = new ESN\Publisher\CalDAV\CalendarRealTimePlugin($AMQPPublisher, $calendarBackend);
+    $calendarRealTimePlugin = new ESN\Publisher\CalDAV\CalendarRealTimePlugin($publisher, $calendarBackend);
     $server->addPlugin($calendarRealTimePlugin);
 
-    $subscriptionRealTimePlugin = new ESN\Publisher\CalDAV\SubscriptionRealTimePlugin($AMQPPublisher, $calendarBackend->getEventEmitter());
+    $subscriptionRealTimePlugin = new ESN\Publisher\CalDAV\SubscriptionRealTimePlugin($publisher, $calendarBackend->getEventEmitter());
     $server->addPlugin($subscriptionRealTimePlugin);
 
-    $contactRealTimePlugin = new ESN\Publisher\CardDAV\ContactRealTimePlugin($AMQPPublisher);
+    $contactRealTimePlugin = new ESN\Publisher\CardDAV\ContactRealTimePlugin($publisher);
     $server->addPlugin($contactRealTimePlugin);
 
-    $addressBookRealTimePlugin = new ESN\Publisher\CardDAV\AddressBookRealTimePlugin($AMQPPublisher, $addressbookBackend);
+    $addressBookRealTimePlugin = new ESN\Publisher\CardDAV\AddressBookRealTimePlugin($publisher, $addressbookBackend);
     $server->addPlugin($addressBookRealTimePlugin);
 
-    $subscriptionRealTimePlugin = new ESN\Publisher\CardDAV\SubscriptionRealTimePlugin($AMQPPublisher, $addressbookBackend);
+    $subscriptionRealTimePlugin = new ESN\Publisher\CardDAV\SubscriptionRealTimePlugin($publisher, $addressbookBackend);
     $server->addPlugin($subscriptionRealTimePlugin);
 
     $server->addPlugin(new ESN\CalDAV\TeamCalendarSchedulingRecipientPlugin($calendarBackend));
-    $server->addPlugin(new ESN\CalDAV\Schedule\AMQPSchedulePlugin($AMQPPublisher, $principalBackend));
+    $server->addPlugin(new ESN\CalDAV\Schedule\AMQPSchedulePlugin($publisher, $principalBackend));
 }
 
 $server->addPlugin(new ESN\CalDAV\Schedule\ITipPlugin());

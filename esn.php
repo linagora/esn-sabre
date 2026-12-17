@@ -315,6 +315,9 @@ $server->addPlugin(new ESN\CalDAV\ImportPlugin());
 
 $server->addPlugin(new ESN\DAV\XHttpMethodOverridePlugin());
 
+// Refuses DTDs (libxml2 CVE-2026-6653) right after authentication, before any XML parsing.
+$server->addPlugin(new ESN\DAV\XmlDoctypeGuardPlugin());
+
 $server->addPlugin(new ESN\DAV\ReportBodyValidationPlugin());
 
 $server->addPlugin(new ESN\DAV\XmlBodyDeserializationPlugin());

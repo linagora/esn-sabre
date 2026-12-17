@@ -76,6 +76,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 
 ### Security
 
+ - Request bodies that libxml2 could read as an XML document with a document type declaration (`<!DOCTYPE ...>`) are refused with a `400`, right after authentication and before any XML parsing; so are XML bodies not encoded in UTF-8 (or US-ASCII), in which the declaration could be hidden. This keeps every request body away from the DTD parser of libxml2, and from libxml2 CVE-2026-6653 (use after free in `xmlParseInternalSubset`) that the Debian trixie package (2.9.14 based) still carries without a fix. No CalDAV, CardDAV or WebDAV client sends a DTD.
  - Fix events, tasks and journals whose `CLASS` is `PRIVATE` or `CONFIDENTIAL` surrounded by whitespace (`CLASS: PRIVATE `) being served in full to delegates, sharees, public readers and subscribers. Migration 10 recomputes the stored classification of existing objects (#1004)
  - Fix users enumerating the event UIDs stored in someone else's calendars through the JSON REPORT on a calendar home: the `uid` must now be a non-empty string (`400` otherwise), and an event the user cannot read answers `404` like a missing one (#821)
  - Fix a team calendar member taking over another member's personal event: an organizer handover is no longer accepted from a copy of the event in a team calendar that reuses its UID (#819)

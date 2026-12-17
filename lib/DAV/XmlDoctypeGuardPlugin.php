@@ -73,33 +73,46 @@ class XmlDoctypeGuardPlugin extends ServerPlugin {
      *                    decode it otherwise than as UTF-8.
      */
     static function assertNoDocumentTypeDeclaration(string $body): void {
-        if (str_starts_with($body, self::UTF8_BOM)) {
-            $body = substr($body, strlen(self::UTF8_BOM));
-        }
-
+        $body = self::withoutUtf8Bom($body);
         if ('' === $body) {
             return;
         }
 
-        // Rules out what libxml2 would detect as UTF-16 or UTF-32 (with or
-        // without a byte order mark) and EBCDIC: they hold NUL bytes or
-        // invalid UTF-8 sequences. NUL is not allowed in XML anyway.
-        if (str_contains($body, "\0") || !mb_check_encoding($body, 'UTF-8')) {
-            throw new BadRequest('The request body must be encoded in UTF-8');
-        }
-
-        // In UTF-8, libxml2 stops at the first character that is neither
-        // markup nor white space before any DTD: such a body (JSON, text) is
-        // not XML and may hold the text "<!DOCTYPE".
-        if (!str_starts_with(ltrim($body, " \t\r\n"), '<')) {
+        self::assertUtf8Encoded($body);
+        if (!self::startsWithMarkup($body)) {
             return;
         }
 
         self::assertUtf8Declaration($body);
-
         if (false !== stripos($body, '<!DOCTYPE')) {
             throw new BadRequest('Document type declarations are not allowed in the request body');
         }
+    }
+
+    private static function withoutUtf8Bom(string $body): string {
+        return str_starts_with($body, self::UTF8_BOM)
+            ? substr($body, strlen(self::UTF8_BOM))
+            : $body;
+    }
+
+    /**
+     * Rules out what libxml2 would detect as UTF-16 or UTF-32 (with or
+     * without a byte order mark) and EBCDIC: they hold NUL bytes or invalid
+     * UTF-8 sequences. NUL is not allowed in XML anyway.
+     */
+    private static function assertUtf8Encoded(string $body): void {
+        if (str_contains($body, "\0") || !mb_check_encoding($body, 'UTF-8')) {
+            throw new BadRequest('The request body must be encoded in UTF-8');
+        }
+    }
+
+    /**
+     * In UTF-8, libxml2 stops at the first character that is neither markup
+     * nor white space before any DTD: such a body (JSON, text) is not XML and
+     * may hold the text "<!DOCTYPE".
+     */
+    private static function startsWithMarkup(string $body): bool {
+        return str_starts_with(ltrim($body, " \t\r\n"), '<');
     }
 
     /**

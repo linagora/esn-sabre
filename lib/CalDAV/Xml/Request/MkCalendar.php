@@ -22,7 +22,9 @@ class MkCalendar extends \Sabre\CalDAV\Xml\Request\MkCalendar {
 
         foreach ($elems as $elem) {
             if ('{DAV:}set' === $elem['name']) {
-                $self->properties = array_merge($self->properties, $elem['value']['{DAV:}prop']);
+                foreach ($elem['value']['{DAV:}prop'] as $name => $value) {
+                    $self->properties[$name] = $value;
+                }
             }
         }
 

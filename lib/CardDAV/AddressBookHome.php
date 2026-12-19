@@ -4,6 +4,7 @@ namespace ESN\CardDAV;
 
 use ESN\CardDAV\Subscriptions\SubscriptionSourcePath;
 use ESN\DAV\SortOrder;
+use ESN\DAV\UserCollectionLimit;
 use ESN\DAVACL\PrincipalBackend\PrincipalDocumentLookup;
 use Sabre\DAV;
 use Sabre\DAV\MkCol;
@@ -107,15 +108,48 @@ class AddressBookHome extends \Sabre\CardDAV\AddressBookHome {
                 throw new DAV\Exception\InvalidResourceType('This backend does not support subscriptions');
             }
 
+            if ($this->holdsMaximumOfAddressBooks() && !$this->carddavBackend->hasHiddenSharedAddressBook($this->principalUri, $properties)) {
+                throw $this->maximumOfAddressBooksExceeded();
+            }
+
             $this->carddavBackend->createSubscription($this->principalUri, $name, $properties);
 
         } elseif ($isAddressBook) {
+
+            if ($this->holdsMaximumOfAddressBooks()) {
+                throw $this->maximumOfAddressBooksExceeded();
+            }
 
             $this->carddavBackend->createAddressBook($this->principalUri, $name, $properties);
 
         } else {
             throw new DAV\Exception\InvalidResourceType('You can only create address book and subscriptions in this collection');
         }
+    }
+
+    private function holdsMaximumOfAddressBooks(): bool {
+        return $this->carddavBackend instanceof Backend\Mongo && UserCollectionLimit::isReached(
+            UserCollectionLimit::MAX_ADDRESS_BOOKS,
+            $this->principalUri,
+            fn() => $this->carddavBackend->countAddressBooksForUser($this->principalUri, $this->groupAddressBookIds())
+        );
+    }
+
+    private function maximumOfAddressBooksExceeded(): DAV\Exception\Forbidden {
+        return UserCollectionLimit::exceeded(UserCollectionLimit::MAX_ADDRESS_BOOKS, 'address books');
+    }
+
+    /**
+     * Address books of the groups of the owner: the home does not list them when they are shared with the owner,
+     * see removeChildrenSharedByGroupAddressBooks.
+     *
+     * @return string[]
+     */
+    private function groupAddressBookIds(): array {
+        return array_merge(...array_map(
+            fn($groupPrincipal) => array_column($this->carddavBackend->getAddressBooksFor($groupPrincipal['uri']), 'id'),
+            array_values($this->principal['groupPrincipals'] ?? [])
+        ));
     }
 
     /**

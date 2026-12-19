@@ -18,6 +18,7 @@ use Sabre\DAV\Exception\Forbidden;
 class UserCollectionLimit {
 
     const MAX_CALENDARS = 'SABRE_MAX_CALENDARS_PER_USER';
+    const MAX_ADDRESS_BOOKS = 'SABRE_MAX_ADDRESS_BOOKS_PER_USER';
 
     const DEFAULT_LIMIT = 256;
 

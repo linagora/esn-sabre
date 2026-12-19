@@ -99,7 +99,8 @@ of `config.json`.
 | `SABRE_MAX_ALARMS_PER_EVENT` | `50` | Maximum number of `VALARM` per `VEVENT`; See [calendar object limits](#calendar-object-limits) |
 | `SABRE_MAX_OVERRIDES_PER_OBJECT` | `1000` | Maximum number of modified occurrences (`VEVENT` with a `RECURRENCE-ID`) per calendar object; See [calendar object limits](#calendar-object-limits) |
 | `SABRE_MAX_ATTENDEES_PER_EVENT` | `1000` | Maximum number of `ATTENDEE` per `VEVENT`; See [calendar object limits](#calendar-object-limits) |
-| `SABRE_MAX_CALENDARS_PER_USER` | `256` | Number of calendars of a user above which they cannot add one; See [collections per user](#collections-per-user) |
+| `SABRE_MAX_CALENDARS_PER_USER` | `256` | Number of calendars from which a user cannot add one; See [collections per user](#collections-per-user) |
+| `SABRE_MAX_ADDRESS_BOOKS_PER_USER` | `256` | Number of address books from which a user cannot add one; See [collections per user](#collections-per-user) |
 | `SABRE_CONTACT_SEARCH_MIN_LENGTH` | `3` | Minimum length, in characters, of the `search` of a contact listing; a shorter search returns no contact. `0` or negative removes the minimum. See [JSON API](JSON-API.md) |
 | `LOG_TRACE` | `false` | Add exception stack traces to the logs |
 
@@ -227,6 +228,7 @@ Events already stored above a limit can still be read, deleted, copied and moved
 These settings bound the number of collections a user adds to their home:
 
 - `SABRE_MAX_CALENDARS_PER_USER` (default `256`): calendars.
+- `SABRE_MAX_ADDRESS_BOOKS_PER_USER` (default `256`): address books.
 
 The total is what the home lists: the collections the user owns, those they subscribed to and those shared with them, pending invites included. Default collections count too; a share the user removed from their home does not.
 

@@ -151,7 +151,8 @@ class CalendarObjectHelper {
     }
 
     /**
-     * Case-insensitive PARTSTAT lookup: returns the uppercased PARTSTAT of the
+     * PARTSTAT lookup ignoring the case and the characters trimmed around an address, as the
+     * broker does when it applies a REPLY: returns the uppercased PARTSTAT of the
      * given attendee (NEEDS-ACTION when absent), or null when the recipient is
      * not an attendee of the VEVENT.
      */
@@ -160,9 +161,9 @@ class CalendarObjectHelper {
             return null;
         }
 
-        $recipient = strtolower($recipient);
+        $recipient = strtolower(trim($recipient));
         foreach ($vevent->ATTENDEE as $attendee) {
-            if (strtolower((string)self::calendarAddress($attendee)) === $recipient) {
+            if (strtolower(trim((string)self::calendarAddress($attendee))) === $recipient) {
                 return isset($attendee['PARTSTAT']) ? strtoupper((string)$attendee['PARTSTAT']) : 'NEEDS-ACTION';
             }
         }

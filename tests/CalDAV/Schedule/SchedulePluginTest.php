@@ -1884,6 +1884,36 @@ ICS
         $this->assertTrue($this->invokeRecipientHasDeclinedInMessage($message));
     }
 
+    #[\PHPUnit\Framework\Attributes\DataProvider('addressesWithSurroundingCharacters')]
+    function testRecipientHasDeclinedInMessageIgnoresTheCharactersTrimmedAroundTheAddress(string $address) {
+        $message = new Message();
+        $message->method = 'REQUEST';
+        $message->recipient = 'mailto:alice@example.org';
+        $message->message = Reader::read(implode("\r\n", [
+            'BEGIN:VCALENDAR',
+            'VERSION:2.0',
+            'METHOD:REQUEST',
+            'BEGIN:VEVENT',
+            'UID:event-declined',
+            'DTSTART:20351005T090000Z',
+            'ORGANIZER:mailto:bob@example.org',
+            'ATTENDEE;PARTSTAT=DECLINED:' . $address,
+            'END:VEVENT',
+            'END:VCALENDAR',
+            ''
+        ]));
+
+        $this->assertTrue($this->invokeRecipientHasDeclinedInMessage($message));
+    }
+
+    static function addressesWithSurroundingCharacters(): array {
+        return [
+            'leading NUL' => ["\0MAILTO:Alice@example.org"],
+            'leading space' => [' mailto:alice@example.org'],
+            'trailing space' => ['mailto:alice@example.org ']
+        ];
+    }
+
     function testRecipientHasDeclinedInMessageReturnsFalseWhenNeedsAction() {
         $message = new Message();
         $message->method = 'REQUEST';

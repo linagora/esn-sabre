@@ -898,10 +898,10 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
     /**
      * EMAIL alarms are recipient-specific: only deliver alarms that explicitly
      * name the iTIP recipient in their own ATTENDEE properties.
+     *
+     * @param array $sourceEvents the organizer's VEVENTs, by recurrence key
      */
-    private function filterEmailAlarmsForRecipient(ITip\Message $message, VCalendar $sourceCalendar): void {
-        $sourceEvents = CalendarObjectHelper::indexEventsByRecurrenceKey($sourceCalendar);
-
+    private function filterEmailAlarmsForRecipient(ITip\Message $message, array $sourceEvents): void {
         foreach ($message->message->select('VEVENT') as $vevent) {
             $sourceEvent = $sourceEvents[CalendarObjectHelper::recurrenceKey($vevent)] ?? null;
 
@@ -1094,6 +1094,7 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         $messages = $this->messagesNotIgnored($messages, $ignore);
 
         $this->withRecipientPrincipalsResolved($messages, function () use ($messages, $oldObject, $newObject) {
+            $sourceEvents = null;
             foreach ($messages as $message) {
                 // Fix for issue #152: Skip delivery for unchanged occurrences
                 // When modifying one occurrence (e.g. creating exception #3), SabreDAV re-processes
@@ -1103,8 +1104,9 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
                     continue;
                 }
 
-                $this->preservePublicAgendaMetadata($message, $newObject);
-                $this->prepareOutgoingSchedulingMessage($message, $newObject);
+                $sourceEvents ??= CalendarObjectHelper::indexEventsByRecurrenceKey($newObject);
+                $this->preservePublicAgendaMetadata($message, $newObject, $sourceEvents);
+                $this->prepareOutgoingSchedulingMessage($message, $newObject, $sourceEvents);
 
                 $this->deliver($message);
 
@@ -1183,7 +1185,7 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         return $broker;
     }
 
-    private function prepareOutgoingSchedulingMessage(ITip\Message $message, VCalendar $newObject): void {
+    private function prepareOutgoingSchedulingMessage(ITip\Message $message, VCalendar $newObject, array $sourceEvents): void {
         if ($message->method === 'REQUEST') {
             // When a new attendee is added only to a RECURRENCE-ID override (not the master),
             // the Broker iterates only $attendee['newInstances'] which contains no 'master' key,
@@ -1192,7 +1194,7 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
             // Fix: inject the master VEVENT from $newObject so the attendee gets a complete
             // iTIP payload. Also strip RRULE from override VEVENTs (RFC 5545 §3.8.5.3 forbids
             // RRULE in a component that has RECURRENCE-ID; a misbehaving client may send it).
-            $this->sanitizeOutgoingRequestMessage($message, $newObject);
+            $this->sanitizeOutgoingRequestMessage($message, $newObject, $sourceEvents);
         }
     }
 
@@ -1274,8 +1276,12 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         }
     }
 
-    protected function preservePublicAgendaMetadata(ITip\Message $message, VCalendar $sourceCalendar): void {
-        $sourceEvents = CalendarObjectHelper::indexEventsByRecurrenceKey($sourceCalendar);
+    /**
+     * @param array|null $sourceEvents the VEVENTs of $sourceCalendar by recurrence key, when the caller
+     *     already indexed them (it handles several messages of the same calendar)
+     */
+    protected function preservePublicAgendaMetadata(ITip\Message $message, VCalendar $sourceCalendar, ?array $sourceEvents = null): void {
+        $sourceEvents ??= CalendarObjectHelper::indexEventsByRecurrenceKey($sourceCalendar);
 
         foreach ($message->message->select('VEVENT') as $messageEvent) {
             $sourceEvent = $sourceEvents[CalendarObjectHelper::recurrenceKey($messageEvent)] ?? null;
@@ -1319,10 +1325,12 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
      * As a secondary sanitisation, RRULE is stripped from any override VEVENT
      * (RFC 5545 §3.8.5.3: RRULE MUST NOT appear in a component that has
      * RECURRENCE-ID; some clients send it anyway).
+     *
+     * @param array|null $sourceEvents as for preservePublicAgendaMetadata()
      */
-    private function sanitizeOutgoingRequestMessage(ITip\Message $message, VCalendar $sourceCalendar): void {
+    private function sanitizeOutgoingRequestMessage(ITip\Message $message, VCalendar $sourceCalendar, ?array $sourceEvents = null): void {
         if ($this->shouldEnableEmailValarmRecipientScheduling()) {
-            $this->filterEmailAlarmsForRecipient($message, $sourceCalendar);
+            $this->filterEmailAlarmsForRecipient($message, $sourceEvents ?? CalendarObjectHelper::indexEventsByRecurrenceKey($sourceCalendar));
         }
 
         if (!CalendarObjectHelper::hasMasterEvent($message->message)) {
@@ -1394,8 +1402,10 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         $messages = $this->messagesNotIgnored($this->createBroker()->parseEvent(null, $addresses, $oldObject), $ignore);
 
         $this->withRecipientPrincipalsResolved($messages, function () use ($messages, $oldObject) {
+            $sourceEvents = null;
             foreach ($messages as $message) {
-                $this->preservePublicAgendaMetadata($message, $oldObject);
+                $sourceEvents ??= CalendarObjectHelper::indexEventsByRecurrenceKey($oldObject);
+                $this->preservePublicAgendaMetadata($message, $oldObject, $sourceEvents);
                 $this->deliver($message);
             }
         });

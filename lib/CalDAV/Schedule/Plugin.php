@@ -146,6 +146,11 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
 
         $previousRevision = $this->snapshotPreviousRevision($iTipMessage, $currentObject);
 
+        // Checked before the broker merges the overrides of a REQUEST one by one into the stored copy
+        if (!$this->fitsCalendarObjectLimits($iTipMessage, $previousRevision, $iTipMessage->message, [CalendarObjectLimits::MAX_OVERRIDES_PER_OBJECT])) {
+            return;
+        }
+
         try {
             $newObject = (new ITip\Broker())->processMessage($iTipMessage, $currentObject);
         } catch (ITip\ITipException | InvalidDataException $e) {

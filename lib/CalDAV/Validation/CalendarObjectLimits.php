@@ -22,9 +22,11 @@ use Sabre\VObject\Component\VCalendar;
 class CalendarObjectLimits {
 
     const MAX_ALARMS_PER_EVENT = 'SABRE_MAX_ALARMS_PER_EVENT';
+    const MAX_OVERRIDES_PER_OBJECT = 'SABRE_MAX_OVERRIDES_PER_OBJECT';
 
     const DEFAULTS = [
         self::MAX_ALARMS_PER_EVENT => 50,
+        self::MAX_OVERRIDES_PER_OBJECT => 1000,
     ];
 
     const UNLIMITED = -1;
@@ -112,6 +114,7 @@ class CalendarObjectLimits {
 
         return match ($setting) {
             self::MAX_ALARMS_PER_EVENT => $this->maxPerEvent($vevents, 'VALARM'),
+            self::MAX_OVERRIDES_PER_OBJECT => count(array_filter($vevents, fn(Component $vevent) => isset($vevent->{'RECURRENCE-ID'}))),
         };
     }
 
@@ -126,6 +129,7 @@ class CalendarObjectLimits {
     private function limitExceeded(string $setting, int $count, int $limit): CalendarObjectLimitExceeded {
         return match ($setting) {
             self::MAX_ALARMS_PER_EVENT => new CalendarObjectLimitExceeded("A VEVENT has $count VALARM components, at most $limit are allowed"),
+            self::MAX_OVERRIDES_PER_OBJECT => new CalendarObjectLimitExceeded("The calendar object has $count VEVENT components with a RECURRENCE-ID, at most $limit are allowed"),
         };
     }
 }

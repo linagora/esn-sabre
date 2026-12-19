@@ -18,6 +18,9 @@ use Sabre\VObject\Component\VEvent;
  * instances start too late for any relative trigger to fall before the end of
  * the range. The instances that end too early for any relative trigger to fall
  * after the start of the range are passed over without being materialised.
+ *
+ * The answer covers the alarms of the whole series: it is computed once for
+ * the series and the range, not once for each of its alarms.
  */
 class CalendarQueryValidator extends \Sabre\CalDAV\CalendarQueryValidator {
 
@@ -27,16 +30,32 @@ class CalendarQueryValidator extends \Sabre\CalDAV\CalendarQueryValidator {
      */
     const TRIGGER_LEAD_SLACK_SECONDS = 86400;
 
+    /**
+     * The answers of recurringAlarmIsInTimeRange() for the calendar being
+     * validated, by UID then by range.
+     *
+     * @var array<string, array<string, bool>>
+     */
+    private $seriesAlarmInTimeRange = [];
+
+    public function validate(VObject\Component\VCalendar $vObject, array $filters) {
+        $this->seriesAlarmInTimeRange = [];
+
+        return parent::validate($vObject, $filters);
+    }
+
     protected function validateTimeRange(VObject\Node $component, $start, $end) {
         if (!$this->isAlarmOfRecurringEvent($component)) {
             return parent::validateTimeRange($component, $start, $end);
         }
 
-        return $this->recurringAlarmIsInTimeRange(
-            $component->parent,
-            $start ?? new DateTime('1900-01-01'),
-            $end ?? new DateTime('3000-01-01')
-        );
+        $master = $component->parent;
+        $start ??= new DateTime('1900-01-01');
+        $end ??= new DateTime('3000-01-01');
+        $range = $start->format('U.u') . '/' . $end->format('U.u');
+
+        return $this->seriesAlarmInTimeRange[(string) $master->UID][$range]
+            ??= $this->recurringAlarmIsInTimeRange($master, $start, $end);
     }
 
     /**

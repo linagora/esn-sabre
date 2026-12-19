@@ -204,6 +204,54 @@ class CalendarQueryValidatorTest extends \PHPUnit\Framework\TestCase {
         $this->assertTrue($this->validate($vcal, null, null));
     }
 
+    private function alarm($trigger) {
+        return ['BEGIN:VALARM', 'TRIGGER:' . $trigger, 'ACTION:DISPLAY', 'DESCRIPTION:x', 'END:VALARM'];
+    }
+
+    private function series($uid, $start, array ...$alarms) {
+        return array_merge(
+            ['BEGIN:VEVENT', 'UID:' . $uid, 'DTSTAMP:20260101T000000Z', 'DTSTART:' . $start, 'RRULE:FREQ=DAILY;COUNT=20'],
+            array_merge(...$alarms),
+            ['END:VEVENT']
+        );
+    }
+
+    function testValarmRecurringWithSeveralAlarms() {
+        $vcal = $this->calendar($this->series('e1', '20260101T100000Z', $this->alarm('-PT30M'), $this->alarm('-PT2H'), $this->alarm('PT3H')));
+
+        $this->assertTrue($this->validate($vcal, '2026-01-05T09:30:00Z', '2026-01-05T09:31:00Z'));
+        $this->assertTrue($this->validate($vcal, '2026-01-05T08:00:00Z', '2026-01-05T08:01:00Z'));
+        $this->assertTrue($this->validate($vcal, '2026-01-05T13:00:00Z', '2026-01-05T13:01:00Z'));
+        $this->assertFalse($this->validate($vcal, '2026-01-05T10:00:00Z', '2026-01-05T10:01:00Z'));
+    }
+
+    function testEachSeriesOfTheCalendarIsEvaluated() {
+        $vcal = $this->calendar(
+            $this->series('e1', '20260101T100000Z', $this->alarm('-PT30M')),
+            $this->series('e2', '20260101T180000Z', $this->alarm('-PT30M'))
+        );
+
+        $this->assertTrue($this->validate($vcal, '2026-01-05T17:30:00Z', '2026-01-05T17:31:00Z'));
+        $this->assertFalse($this->validate($vcal, '2026-01-05T12:30:00Z', '2026-01-05T12:31:00Z'));
+    }
+
+    function testEachRangeOfTheFilterIsEvaluated() {
+        $vcal = $this->calendar($this->series('e1', '20260101T100000Z', $this->alarm('-PT30M')));
+        $matching = $this->alarmFilter('2026-01-05T09:30:00Z', '2026-01-05T09:31:00Z');
+        $other = $this->alarmFilter('2026-01-05T12:30:00Z', '2026-01-05T12:31:00Z');
+        $matching['comp-filters'][0]['comp-filters'][] = $other['comp-filters'][0]['comp-filters'][0];
+
+        $this->assertFalse((new CalendarQueryValidator())->validate($vcal, $matching));
+    }
+
+    function testAValidatorCanBeUsedForSeveralCalendars() {
+        $validator = new CalendarQueryValidator();
+        $filter = $this->alarmFilter('2026-01-05T09:30:00Z', '2026-01-05T09:31:00Z');
+
+        $this->assertTrue($validator->validate($this->calendar($this->series('e1', '20260101T100000Z', $this->alarm('-PT30M'))), $filter));
+        $this->assertFalse($validator->validate($this->calendar($this->series('e1', '20260101T180000Z', $this->alarm('-PT30M'))), $filter));
+    }
+
     function testStockValidatorStillFails() {
         // Documents the sabre/dav 4.7.1 behaviour this class works around: remove
         // the override once sabre/dav is fixed.

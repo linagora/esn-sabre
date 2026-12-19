@@ -25,6 +25,10 @@ abstract class BaseDAO {
         return $this->getCollection()->find($query, $options);
     }
 
+    public function count(array $query): int {
+        return $this->getCollection()->countDocuments($query);
+    }
+
     public function insertOne(array $document) {
         return $this->getCollection()->insertOne($document);
     }

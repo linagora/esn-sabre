@@ -99,6 +99,7 @@ of `config.json`.
 | `SABRE_MAX_ALARMS_PER_EVENT` | `50` | Maximum number of `VALARM` per `VEVENT`; See [calendar object limits](#calendar-object-limits) |
 | `SABRE_MAX_OVERRIDES_PER_OBJECT` | `1000` | Maximum number of modified occurrences (`VEVENT` with a `RECURRENCE-ID`) per calendar object; See [calendar object limits](#calendar-object-limits) |
 | `SABRE_MAX_ATTENDEES_PER_EVENT` | `1000` | Maximum number of `ATTENDEE` per `VEVENT`; See [calendar object limits](#calendar-object-limits) |
+| `SABRE_MAX_CALENDARS_PER_USER` | `256` | Number of calendars of a user above which they cannot add one; See [collections per user](#collections-per-user) |
 | `SABRE_CONTACT_SEARCH_MIN_LENGTH` | `3` | Minimum length, in characters, of the `search` of a contact listing; a shorter search returns no contact. `0` or negative removes the minimum. See [JSON API](JSON-API.md) |
 | `LOG_TRACE` | `false` | Add exception stack traces to the logs |
 
@@ -220,6 +221,25 @@ For each of them:
 A `PUT` (iCalendar or jCal, import included) above a limit is answered `403`. An iTIP `REQUEST` that would take the copy of its recipient above a limit is not delivered: its schedule status is `5.0`, and the other recipients are not affected. An update never replaces the alarms its recipient set: the email alarms of the organizer that do not fit in the limit with them are left out.
 
 Events already stored above a limit can still be read, deleted, copied and moved. They can be modified as long as the exceeding count does not grow, they keep receiving their updates, and their organizer can still invite attendees on the same server. `REPLY` and `CANCEL` messages are not limited. An attendee who answers one more occurrence modifies their own copy: this `PUT` is refused once the copy holds `SABRE_MAX_OVERRIDES_PER_OBJECT` modified occurrences.
+
+## Collections per user
+
+These settings bound the number of collections a user adds to their home:
+
+- `SABRE_MAX_CALENDARS_PER_USER` (default `256`): calendars.
+
+The total is what the home lists: the collections the user owns, those they subscribed to and those shared with them, pending invites included. Default collections count too; a share the user removed from their home does not.
+
+- Unset, empty, `0` or non-numeric values are treated as the default.
+- Set to a negative value to disable the limit.
+
+Once the total reaches the limit, creating a collection or subscribing to one is answered `403`. Nothing else is refused:
+
+- Other users can still share their collections, and a share previously removed can be restored by subscribing to it again.
+- The collections created by the server (default ones, those of resources, domains and teams) are not limited.
+- A user already above the limit keeps all their collections, and can read, modify and delete them.
+
+Concurrent creations may exceed the limit by a few collections.
 
 ## Nginx request body limit
 

@@ -22,6 +22,10 @@ class CalendarSubscriptionDAO extends BaseDAO {
         return $this->find($query, $options);
     }
 
+    public function countByPrincipalUri(string $principalUri): int {
+        return $this->count(['principaluri' => $principalUri]);
+    }
+
     public function createSubscription(array $subscriptionData) {
         $result = $this->insertOne($subscriptionData);
         return (string) $result->getInsertedId();

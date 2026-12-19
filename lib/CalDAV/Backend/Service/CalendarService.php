@@ -60,6 +60,13 @@ class CalendarService {
     }
 
     /**
+     * As getCalendarsForUser lists them: an instance whose calendar no longer exists is left out.
+     */
+    public function countCalendarsForUser(string $principalUri): int {
+        return $this->calendarDAO->countByIds($this->calendarInstanceDAO->findCalendarIdsByPrincipalUri($principalUri));
+    }
+
+    /**
      * Create a new calendar
      *
      * @param string $principalUri

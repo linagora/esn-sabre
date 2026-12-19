@@ -186,4 +186,19 @@ class EnvTest extends \PHPUnit\Framework\TestCase {
 
         $this->assertEquals(200, Env::getInteger(self::NAME, 200));
     }
+
+    // getLimit
+
+    function testGetLimit() {
+        $limit = function ($configured) {
+            Env::init([self::NAME => $configured]);
+            return Env::getLimit(self::NAME, 256);
+        };
+
+        $this->assertSame(256, Env::getLimit(self::NAME, 256));
+        $this->assertSame(7, $limit('7'));
+        $this->assertSame(Env::UNLIMITED, $limit(-5));
+        $this->assertSame(256, $limit(0));
+        $this->assertSame(256, $limit('lots'));
+    }
 }

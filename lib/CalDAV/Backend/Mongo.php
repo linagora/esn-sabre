@@ -269,6 +269,15 @@ class Mongo extends \Sabre\CalDAV\Backend\AbstractBackend implements
         );
     }
 
+    /**
+     * The number of calendars getCalendarsForUser and getSubscriptionsForUser list: owned and
+     * subscribed calendars, and those shared with the user whatever the status of the invite.
+     */
+    function countCalendarsForUser(string $principalUri): int {
+        return $this->calendarService->countCalendarsForUser($principalUri)
+            + $this->subscriptionService->countSubscriptionsForUser($principalUri);
+    }
+
     function getSubscriptionsForUser($principalUri) {
         return $this->subscriptionService->getSubscriptionsForUser($principalUri);
     }

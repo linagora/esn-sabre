@@ -55,6 +55,7 @@ class CalendarObjectLimitsTest extends \ESN\DAV\ServerMock {
         return [
             'alarms' => [CalendarObjectLimits::MAX_ALARMS_PER_EVENT, 50, 'alarms'],
             'overrides' => [CalendarObjectLimits::MAX_OVERRIDES_PER_OBJECT, 1000, 'overrides'],
+            'attendees' => [CalendarObjectLimits::MAX_ATTENDEES_PER_EVENT, 1000, 'attendees'],
         ];
     }
 
@@ -165,6 +166,27 @@ class CalendarObjectLimitsTest extends \ESN\DAV\ServerMock {
         // Answering one occurrence adds an override, which repeats what the master holds
         $this->assertDelivered('REPLY', $this->reply('20300120T090000Z'));
         $this->assertStringContainsString('RECURRENCE-ID:20300120T090000Z', $this->stored());
+    }
+
+    function testTooManyAttendeesViolateTheirCalDAVPrecondition() {
+        Env::init([CalendarObjectLimits::MAX_ATTENDEES_PER_EVENT => 3]);
+
+        $response = $this->put($this->eventOf(self::ME, ['attendees' => 4]));
+
+        $this->assertSame(403, $response->getStatus());
+        $this->assertStringContainsString('<cal:max-attendees-per-instance', $response->getBodyAsString());
+    }
+
+    function testCalendarsAdvertiseTheAttendeeLimit() {
+        $this->assertStringContainsString('<cal:max-attendees-per-instance>1000</cal:max-attendees-per-instance>', $this->propFindAttendeeLimit());
+
+        Env::init([CalendarObjectLimits::MAX_ATTENDEES_PER_EVENT => -1]);
+        $this->assertStringContainsString('404 Not Found', $this->propFindAttendeeLimit());
+    }
+
+    private function propFindAttendeeLimit(): string {
+        return $this->send('PROPFIND', '<d:propfind xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav"><d:prop><cal:max-attendees-per-instance/></d:prop></d:propfind>',
+            'application/xml', self::HOME . 'calendar1/')->getBodyAsString();
     }
 
     #[DataProvider('limits')]

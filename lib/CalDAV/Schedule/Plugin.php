@@ -1252,20 +1252,21 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
      * then targets it.
      */
     private function normalizeReplyRecurrenceId(ITip\Message $iTipMessage, VCalendar $organizerCalendar): void {
+        $organizerOccurrences = new OrganizerOccurrences($organizerCalendar);
         foreach ($iTipMessage->message->select('VEVENT') as $replyVevent) {
             $replyRecurTs = CalendarObjectHelper::dateTimeTimestamp($replyVevent->{'RECURRENCE-ID'});
             if ($replyRecurTs === null) {
                 continue; // No RECURRENCE-ID, or one that does not read as a date-time.
             }
 
-            if (CalendarObjectHelper::hasExceptionWithRecurrenceTimestamp($organizerCalendar, $replyRecurTs)
-                || CalendarObjectHelper::masterGeneratesOccurrenceAt($organizerCalendar, $replyRecurTs)) {
+            if ($organizerOccurrences->hasExceptionWithRecurrenceTimestamp($replyRecurTs)
+                || $organizerOccurrences->masterGeneratesOccurrenceAt($replyRecurTs)) {
                 continue; // Exact match on an override or a generated occurrence — no correction needed.
             }
 
             // No match by RECURRENCE-ID.  Try to find the single exception whose DTSTART
             // equals the REPLY's RECURRENCE-ID (the client used the moved time as key).
-            $matchingException = CalendarObjectHelper::findSingleExceptionByStartTimestamp($organizerCalendar, $replyRecurTs);
+            $matchingException = $organizerOccurrences->findSingleExceptionByStartTimestamp($replyRecurTs);
             if ($matchingException) {
                 // Correct: replace client's wrong RECURRENCE-ID with the canonical one.
                 $replyVevent->{'RECURRENCE-ID'} = clone $matchingException->{'RECURRENCE-ID'};

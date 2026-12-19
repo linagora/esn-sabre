@@ -7,7 +7,6 @@ use Sabre\VObject\Component\VCalendar;
 use Sabre\VObject\ITip;
 use Sabre\VObject\Property\ICalendar\CalAddress;
 use Sabre\VObject\Reader;
-use Sabre\VObject\Recur\EventIterator;
 
 /**
  * Stateless helpers to inspect and compare iCalendar objects (VCALENDAR /
@@ -371,52 +370,6 @@ class CalendarObjectHelper {
         }
 
         return false;
-    }
-
-    public static function hasExceptionWithRecurrenceTimestamp(VCalendar $calendarObject, int $timestamp): bool {
-        foreach ($calendarObject->VEVENT as $vevent) {
-            if (isset($vevent->{'RECURRENCE-ID'}) &&
-                self::dateTimeTimestamp($vevent->{'RECURRENCE-ID'}) === $timestamp) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Whether the master VEVENT's recurrence set (RRULE / RDATE minus EXDATE)
-     * has an occurrence starting at the given instant, overrides aside.
-     */
-    public static function masterGeneratesOccurrenceAt(VCalendar $calendarObject, int $timestamp): bool {
-        if (!self::hasMasterEvent($calendarObject)) {
-            return false;
-        }
-
-        try {
-            $iterator = new EventIterator([self::findMasterEvent($calendarObject)]);
-            while ($iterator->valid() && $iterator->getDtStart()->getTimestamp() < $timestamp) {
-                $iterator->next();
-            }
-
-            return $iterator->valid() && $iterator->getDtStart()->getTimestamp() === $timestamp;
-        } catch (\Throwable) {
-            return false;
-        }
-    }
-
-    /**
-     * The only override starting at the timestamp, or null when none or several do.
-     */
-    public static function findSingleExceptionByStartTimestamp(VCalendar $calendarObject, int $timestamp) {
-        $matchingExceptions = array_values(array_filter(
-            $calendarObject->select('VEVENT'),
-            // Skips the master VEVENT, and overrides whose RECURRENCE-ID is not a date-time.
-            fn($vevent) => self::dateTimeTimestamp($vevent->{'RECURRENCE-ID'}) !== null
-                && self::dateTimeTimestamp($vevent->DTSTART) === $timestamp
-        ));
-
-        return count($matchingExceptions) === 1 ? $matchingExceptions[0] : null;
     }
 
     /**

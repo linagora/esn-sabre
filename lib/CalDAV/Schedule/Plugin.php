@@ -3,6 +3,8 @@ namespace ESN\CalDAV\Schedule;
 
 use ESN\CalDAV\Schedule\Exception\ForbiddenAttendeeSchedulingObjectChange;
 use ESN\CalDAV\TeamCalendarSchedulingRecipientPlugin;
+use ESN\CalDAV\Validation\CalendarObjectLimitExceeded;
+use ESN\CalDAV\Validation\CalendarObjectLimits;
 use ESN\CalDAV\VObjectPropertyRegistry;
 use ESN\DAV\VObjectCachePlugin;
 use ESN\DAV\Sharing\Plugin as SharingPlugin;
@@ -49,6 +51,13 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
 
     private $logger;
     private $principalBackend;
+
+    /**
+     * The organizer's event whose REPLY is being propagated: its stored copy is not updated yet.
+     *
+     * @var VCalendar|null
+     */
+    private $propagatedEvent;
 
     public function __construct($principalBackend = null) {
         $this->logger = new Logger('esn-sabre');
@@ -149,6 +158,14 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
                 $principalUri, $previousRevision, $newObject);
         }
 
+        if ($newObject && $iTipMessage->method === 'REQUEST') {
+            $this->preserveRecipientLocalProperties($previousRevision, $newObject);
+        }
+
+        if ($newObject && !$this->fitsCalendarObjectLimits($iTipMessage, $previousRevision, $newObject)) {
+            return;
+        }
+
         $this->createInboxItemIfSignificant($inboxPath, $newFileName, $iTipMessage);
 
         if (!$newObject) {
@@ -157,6 +174,58 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         }
 
         $this->deliverNewRevision($iTipMessage, $objectNode, $calendarPath, $newFileName, $previousRevision ?? $oldICalendarData, $newObject);
+    }
+
+    /**
+     * Only a REQUEST is limited: a CANCEL marks or removes occurrences, and a REPLY only adds
+     * the occurrences of the stored series it answers, as their master describes them.
+     */
+    private function fitsCalendarObjectLimits(ITip\Message $iTipMessage, ?VCalendar $previousRevision, VCalendar $calendar,
+        ?array $settings = null): bool {
+        if ($iTipMessage->method !== 'REQUEST') {
+            return true;
+        }
+
+        try {
+            (new CalendarObjectLimits())->assertDeliverable($calendar, $previousRevision, fn() => $this->organizerCopy($iTipMessage), $settings);
+        } catch (CalendarObjectLimitExceeded $e) {
+            $this->refuseUnprocessableDelivery($iTipMessage, $e);
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * The event of the message as its sender organizes it on this server, in one of their own
+     * calendars or in a Team Calendar. Null for an external sender.
+     */
+    private function organizerCopy(ITip\Message $iTipMessage): ?VCalendar {
+        if ($this->propagatedEvent) {
+            return $this->propagatedEvent;
+        }
+
+        $principal = Utils::getPrincipalByUri($iTipMessage->sender, $this->server);
+        if (!$principal) {
+            return null;
+        }
+
+        $homePath = 'calendars/' . basename($principal);
+        try {
+            $copy = $this->loadExistingCalendarObject($homePath, $iTipMessage->uid)['calendarObject'];
+            if ($copy && $this->calendarObjectHasOrganizer($copy, $iTipMessage->sender)) {
+                return $copy;
+            }
+
+            $reply = new ITip\Message();
+            $reply->uid = $iTipMessage->uid;
+            $reply->recipient = $iTipMessage->sender;
+            return $this->loadTeamCalendarObjectForReply($this->emptyLoadedCalendarObject(), $homePath, $reply)['calendarObject'] ?? null;
+        } catch (\Throwable $e) {
+            // Unparsable stored data or no calendar home: there is nothing to compare with
+            $this->logger->warning('Organizer copy lookup failed', ['reason' => get_class($e) . ': ' . $e->getMessage()]);
+            return null;
+        }
     }
 
     private function deliverNewRevision(ITip\Message $iTipMessage, $objectNode, string $calendarPath, string $newFileName,
@@ -626,9 +695,6 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         if ($iTipMessage->method === 'REPLY' && !$this->shouldSkipReplyPropagation($previousRevision)) {
             $this->propagateReply($iTipMessage, $previousRevision, $newObject);
         }
-        if ($iTipMessage->method === 'REQUEST') {
-            $this->preserveRecipientLocalProperties($previousRevision, $newObject);
-        }
         $objectNode->put($this->serializeForDelivery($newObject));
     }
 
@@ -643,6 +709,7 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
      * listed under besides the one it replied from (issue #921).
      */
     private function propagateReply(ITip\Message $iTipMessage, $previousRevision, VCalendar $newObject): void {
+        $this->propagatedEvent = $newObject;
         try {
             $this->withAttendeePrincipalsResolved($newObject, fn() => $this->processICalendarChange(
                 $previousRevision,
@@ -652,6 +719,8 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
             ));
         } catch (ITip\ITipException | InvalidDataException $e) {
             $this->logger->warning('REPLY could not be propagated to the other attendees', ['uid' => $iTipMessage->uid, 'reason' => $e->getMessage()]);
+        } finally {
+            $this->propagatedEvent = null;
         }
     }
 
@@ -786,6 +855,7 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         }
 
         $oldEvents = CalendarObjectHelper::indexEventsByRecurrenceKey($oldObject);
+        $omittedAlarms = 0;
 
         foreach ($newObject->select('VEVENT') as $newEvent) {
             $oldEvent = $oldEvents[CalendarObjectHelper::recurrenceKey($newEvent)] ?? null;
@@ -794,7 +864,7 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
             }
 
             if ($this->shouldEnableEmailValarmRecipientScheduling()) {
-                $this->preserveRecipientLocalVALARMs($oldEvent, $newEvent);
+                $omittedAlarms += $this->preserveRecipientLocalVALARMs($oldEvent, $newEvent);
                 $preservableProperties = self::PRESERVABLE_RECIPIENT_LOCAL_PROPERTIES_WITH_MANAGED_ALARMS;
             } else {
                 $preservableProperties = self::PRESERVABLE_RECIPIENT_LOCAL_PROPERTIES;
@@ -807,6 +877,13 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
                     $newEvent->add(clone $oldProperty);
                 }
             }
+        }
+
+        if ($omittedAlarms > 0) {
+            $this->logger->warning('Alarms of the organizer were left out of an update: the copy of the recipient has no room for them', [
+                'uid' => (string) $newObject->VEVENT->UID,
+                'omittedAlarms' => $omittedAlarms
+            ]);
         }
 
         // Only what we parsed ourselves: a caller that handed us its own object
@@ -859,23 +936,33 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         return $modified;
     }
 
-    private function preserveRecipientLocalVALARMs($oldEvent, $newEvent): void {
+    /**
+     * @return int the number of EMAIL alarms of the organizer left out because of SABRE_MAX_ALARMS_PER_EVENT
+     */
+    private function preserveRecipientLocalVALARMs($oldEvent, $newEvent): int {
         $newEmailAlarms = array_map(fn ($alarm) => clone $alarm, array_filter($newEvent->select('VALARM'), [$this, 'isEmailAlarm']));
+
+        $newEmailAlarmUids = array_filter(array_map(fn ($alarm) => isset($alarm->UID) ? $alarm->UID->getValue() : null, $newEmailAlarms));
+
+        $oldAlarms = $oldEvent->select('VALARM');
+        $keptAlarms = array_filter($oldAlarms, fn ($alarm) => !$this->shouldRemoveOldRecipientEmailAlarm($alarm, $newEmailAlarmUids));
+
+        // The recipient's own alarms never make the update undeliverable: those of the organizer take the room left
+        $broughtAlarms = count($newEmailAlarms);
+        $limit = CalendarObjectLimits::resolve(CalendarObjectLimits::MAX_ALARMS_PER_EVENT);
+        if ($limit !== CalendarObjectLimits::UNLIMITED) {
+            $newEmailAlarms = array_slice($newEmailAlarms, 0, max($limit, count($oldAlarms)) - count($keptAlarms));
+        }
 
         $newEvent->remove('VALARM');
         foreach ($newEmailAlarms as $alarm) {
             $newEvent->add($alarm);
         }
-
-        $newEmailAlarmUids = array_filter(array_map(fn ($alarm) => isset($alarm->UID) ? $alarm->UID->getValue() : null, $newEmailAlarms));
-
-        foreach ($oldEvent->select('VALARM') as $oldAlarm) {
-            if ($this->shouldRemoveOldRecipientEmailAlarm($oldAlarm, $newEmailAlarmUids)) {
-                continue;
-            }
-
-            $newEvent->add(clone $oldAlarm);
+        foreach ($keptAlarms as $alarm) {
+            $newEvent->add(clone $alarm);
         }
+
+        return $broughtAlarms - count($newEmailAlarms);
     }
 
     private function shouldRemoveOldRecipientEmailAlarm($alarm, array $newEmailAlarmUids): bool {

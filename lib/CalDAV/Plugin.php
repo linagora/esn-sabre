@@ -1,6 +1,8 @@
 <?php
 namespace ESN\CalDAV;
 
+use ESN\CalDAV\Schedule\CalendarObjectHelper;
+use ESN\CalDAV\Validation\CalendarObjectLimits;
 use ESN\CalDAV\Validation\CalendarObjectValidator;
 use ESN\DAV\Sharing\Plugin as SPlugin;
 use ESN\DAV\VObjectCachePlugin;
@@ -36,6 +38,8 @@ class Plugin extends \Sabre\CalDAV\Plugin {
 
     private $calendarObjectValidator;
 
+    private $calendarObjectLimits;
+
     /**
      * The object as the last calendarObjectChange listener left it, kept only
      * for the length of one validateICalendar() call.
@@ -46,6 +50,7 @@ class Plugin extends \Sabre\CalDAV\Plugin {
 
     function __construct(?CalendarObjectValidator $calendarObjectValidator = null) {
         $this->calendarObjectValidator = $calendarObjectValidator ?: new CalendarObjectValidator();
+        $this->calendarObjectLimits = new CalendarObjectLimits();
     }
 
     function initialize(Server $server) {
@@ -244,6 +249,7 @@ class Plugin extends \Sabre\CalDAV\Plugin {
     }
 
     function validateCalendarObjectBeforeScheduling(RequestInterface $request, ResponseInterface $response, VCalendar $vCal, $calendarPath, &$modified, $isNew) {
+        $this->calendarObjectLimits->assertWritable($vCal, fn() => $isNew ? null : $this->storedCalendarObject($request->getPath()));
         $this->calendarObjectValidator->validateEventDates($vCal);
 
         if ($this->server->getHTTPPrefer()['handling'] !== 'strict') {
@@ -251,6 +257,16 @@ class Plugin extends \Sabre\CalDAV\Plugin {
         }
 
         $this->calendarObjectValidator->validate($vCal);
+    }
+
+    /**
+     * Shared with the other readers of the request: it must not be modified.
+     */
+    private function storedCalendarObject(string $objectPath): ?VCalendar {
+        return CalendarObjectHelper::readCalendarObject(
+            $this->server->tree->getNodeForPath($objectPath)->get(),
+            VObjectCachePlugin::cacheFor($this->server)
+        );
     }
 
     function propFindSharedCalendar(PropFind $propFind, INode $node) {

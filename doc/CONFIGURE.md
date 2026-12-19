@@ -96,6 +96,7 @@ of `config.json`.
 | `SABRE_EMAIL_VALARM_RECIPIENT_SCHEDULING` | `true` | Recipient-aware scheduling for `ACTION:EMAIL` `VALARM` components |
 | `TW_CAL_REPLY_PROPAGATION_THRESHOLD` | `200` | Attendee count above which reply propagation is skipped |
 | `SABRE_MAX_RECURRENCES` | `3500` | Maximum number of occurrences generated when expanding a recurring event; See [recurrence expansion](#recurrence-expansion) |
+| `SABRE_MAX_ALARMS_PER_EVENT` | `50` | Maximum number of `VALARM` per `VEVENT`; See [calendar object limits](#calendar-object-limits) |
 | `SABRE_CONTACT_SEARCH_MIN_LENGTH` | `3` | Minimum length, in characters, of the `search` of a contact listing; a shorter search returns no contact. `0` or negative removes the minimum. See [JSON API](JSON-API.md) |
 | `LOG_TRACE` | `false` | Add exception stack traces to the logs |
 
@@ -200,6 +201,21 @@ Expansion always starts from the first occurrence (`DTSTART`), whatever the requ
 - Set to a negative value to disable the limit. Expansion then remains bounded by year 2100.
   This bounds dates, not cost: a dense series (`FREQ=HOURLY` started centuries ago, `FREQ=SECONDLY`...) may still generate millions of occurrences. The time window stored for each event is computed from at most 3500 occurrences of each VEVENT; beyond that the event is treated as running until 2038. Other expansions have no such bound.
 - This limit protects the server against events crafted to recur many times: raise it with care.
+
+## Calendar object limits
+
+These settings bound the content of the events stored by the server:
+
+- `SABRE_MAX_ALARMS_PER_EVENT` (default `50`): `VALARM` components of one `VEVENT`.
+
+For each of them:
+
+- Unset, empty, `0` or non-numeric values are treated as the default.
+- Set to a negative value to disable the limit.
+
+A `PUT` (iCalendar or jCal, import included) above a limit is answered `403`. An iTIP `REQUEST` that would take the copy of its recipient above a limit is not delivered: its schedule status is `5.0`, and the other recipients are not affected. An update never replaces the alarms its recipient set: the email alarms of the organizer that do not fit in the limit with them are left out.
+
+Events already stored above a limit can still be read, deleted, copied and moved. They can be modified as long as the exceeding count does not grow, they keep receiving their updates, and their organizer can still invite attendees on the same server. `REPLY` and `CANCEL` messages are not limited.
 
 ## Nginx request body limit
 

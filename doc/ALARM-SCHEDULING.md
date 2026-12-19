@@ -217,6 +217,10 @@ alarms whose UID starts with `alarm-organizer-`, or the same UID as an incoming
 organizer alarm, before adding the latest projection. Remaining alarms are
 preserved.
 
+The alarms of the latest projection that do not fit in
+`SABRE_MAX_ALARMS_PER_EVENT` with the remaining ones are left out, in the order
+of the source event, and their number is logged. See [calendar object limits](CONFIGURE.md#calendar-object-limits).
+
 ## Recurring events
 
 Projection and merge rules apply independently to the master event and each

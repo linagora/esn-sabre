@@ -24,7 +24,9 @@ class PropPatch extends \Sabre\DAV\Xml\Request\PropPatch {
 
         foreach ($elems as $elem) {
             if ('{DAV:}set' === $elem['name']) {
-                $self->properties = array_merge($self->properties, $elem['value']['{DAV:}prop']);
+                foreach ($elem['value']['{DAV:}prop'] as $name => $value) {
+                    $self->properties[$name] = $value;
+                }
             }
             if ('{DAV:}remove' === $elem['name']) {
                 foreach ($elem['value']['{DAV:}prop'] as $remove => $value) {

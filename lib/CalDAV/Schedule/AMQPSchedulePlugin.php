@@ -151,7 +151,9 @@ class AMQPSchedulePlugin extends Plugin {
         } elseif ($iTipMessage->method === 'REPLY') {
             // The broker emits one REPLY per changed occurrence. Keep them in one
             // delivery so replies for overrides are not discarded behind the master.
-            $this->pendingDeliveries[$key]['message'] = $this->mergeReplyOccurrences($this->pendingDeliveries[$key]['message'], $iTipMessage);
+            // They are kept parsed, and serialized once when the deliveries are flushed.
+            $this->pendingDeliveries[$key]['mergedReply'] ??= $this->readPendingReply($this->pendingDeliveries[$key]['message']);
+            $this->mergeReplyOccurrences($this->pendingDeliveries[$key]['mergedReply'], $iTipMessage);
             $this->pendingDeliveries[$key]['hasChange'] = $this->pendingDeliveries[$key]['hasChange'] || $iTipMessage->hasChange;
         }
 
@@ -182,22 +184,30 @@ class AMQPSchedulePlugin extends Plugin {
         parent::withRecipientPrincipalsResolved($messages, $delivery);
     }
 
-    private function mergeReplyOccurrences(string $pendingReply, ITip\Message $iTipMessage): string {
+    /**
+     * The pending REPLY, with its VEVENTs indexed by the occurrence they answer for.
+     */
+    private function readPendingReply(string $pendingReply): array {
+        $calendar = Reader::read($pendingReply);
+        $occurrences = [];
+        foreach ($calendar->select('VEVENT') as $event) {
+            $occurrences[$this->occurrenceKey($event)][] = $event;
+        }
+
+        return ['calendar' => $calendar, 'occurrences' => $occurrences];
+    }
+
+    private function mergeReplyOccurrences(array &$reply, ITip\Message $iTipMessage): void {
         // Each broker REPLY already contains all VTIMEZONEs from the same source calendar.
         // A later REPLY for an occurrence already pending replaces it: the latest answer wins,
         // and the organizer never receives two VEVENTs for one instant.
-        $reply = Reader::read($pendingReply);
         foreach ($iTipMessage->message->select('VEVENT') as $event) {
             $occurrence = $this->occurrenceKey($event);
-            array_map(
-                fn($pending) => $reply->remove($pending),
-                array_filter($reply->select('VEVENT'), fn($pending) => $this->occurrenceKey($pending) === $occurrence)
-            );
-            $reply->add(clone $event);
+            foreach ($reply['occurrences'][$occurrence] ?? [] as $pending) {
+                $reply['calendar']->remove($pending);
+            }
+            $reply['occurrences'][$occurrence] = [$reply['calendar']->add(clone $event)];
         }
-        $result = $reply->serialize();
-        $reply->destroy();
-        return $result;
     }
 
     /**
@@ -501,6 +511,12 @@ class AMQPSchedulePlugin extends Plugin {
      */
     private function flushDeliveries() {
         foreach ($this->pendingDeliveries as $delivery) {
+            if (isset($delivery['mergedReply'])) {
+                $mergedReply = $delivery['mergedReply']['calendar'];
+                $delivery['message'] = $mergedReply->serialize();
+                $mergedReply->destroy();
+                unset($delivery['mergedReply']);
+            }
             if (!empty($this->currentOldMessage)) {
                 $delivery['oldMessage'] = $this->currentOldMessage;
             }

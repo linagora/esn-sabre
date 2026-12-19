@@ -33,6 +33,11 @@ class AMQPSchedulePlugin extends Plugin {
     const TOPIC_LOCAL_DELIVERY = 'calendar:itip:localDelivery';
 
     private $amqpPublisher;
+
+    /**
+     * The deliveries to publish once the write is stored. Their 'message' is kept as the broker built it: the copies
+     * of one event share their values, which the ICS of each recipient would repeat.
+     */
     private $pendingDeliveries = [];
     private $currentOldMessage = null;
     private $currentCalendarId = null;
@@ -144,7 +149,7 @@ class AMQPSchedulePlugin extends Plugin {
                 'sender'     => $iTipMessage->sender,
                 'method'     => $iTipMessage->method,
                 'uid'        => $iTipMessage->uid,
-                'message'    => $iTipMessage->message->serialize(),
+                'message'    => $iTipMessage->message,
                 'hasChange'  => $iTipMessage->hasChange,
                 'recipients' => [],
             ];
@@ -152,7 +157,7 @@ class AMQPSchedulePlugin extends Plugin {
             // The broker emits one REPLY per changed occurrence. Keep them in one
             // delivery so replies for overrides are not discarded behind the master.
             // They are kept parsed, and serialized once when the deliveries are flushed.
-            $this->pendingDeliveries[$key]['mergedReply'] ??= $this->readPendingReply($this->pendingDeliveries[$key]['message']);
+            $this->pendingDeliveries[$key]['mergedReply'] ??= $this->readPendingReply($this->pendingDeliveries[$key]['message']->serialize());
             $this->mergeReplyOccurrences($this->pendingDeliveries[$key]['mergedReply'], $iTipMessage);
             $this->pendingDeliveries[$key]['hasChange'] = $this->pendingDeliveries[$key]['hasChange'] || $iTipMessage->hasChange;
         }
@@ -346,6 +351,8 @@ class AMQPSchedulePlugin extends Plugin {
         &$modified,
         $isNew
     ) {
+        $this->discardDeliveriesOfRefusedWrite();
+
         if (self::isItipRequest($request) || !$this->scheduleReply($this->server->httpRequest)) {
             return;
         }
@@ -363,7 +370,6 @@ class AMQPSchedulePlugin extends Plugin {
         $actorAddresses = $this->fetchActorAddresses($calendarPath, $isTeamCalendar);
         $schedulingAddresses = $this->resolveSchedulingAddresses($calendarPath, $isTeamCalendar, $vCal, $actorAddresses);
 
-        $this->currentOldMessage = null;
         $this->currentCalendarId = basename($calendarPath);
         $oldObj = null;
         if (!$isNew) {
@@ -396,6 +402,8 @@ class AMQPSchedulePlugin extends Plugin {
      * and write directly into attendee calendars, bypassing AMQP entirely.
      */
     function beforeUnbind($path) {
+        $this->discardDeliveriesOfRefusedWrite();
+
         if ($this->server->httpRequest->getMethod() === 'MOVE') return;
 
         $node = $this->server->tree->getNodeForPath($path);
@@ -458,6 +466,16 @@ class AMQPSchedulePlugin extends Plugin {
     }
 
     /**
+     * A stored write publishes its deliveries: those still pending when another one starts belong to a write refused
+     * after it was scheduled.
+     */
+    private function discardDeliveriesOfRefusedWrite(): void {
+        $this->pendingDeliveries = [];
+        $this->currentOldMessage = null;
+        $this->currentCalendarId = null;
+    }
+
+    /**
      * When a calendar ICS has no master VEVENT (exception-only, e.g. an attendee invited to
      * a single occurrence), fetch the organizer's full calendar for the same UID so the ITip
      * Broker has a complete event to work with.
@@ -509,16 +527,19 @@ class AMQPSchedulePlugin extends Plugin {
     }
 
     /**
-     * Publish one AMQP message per group (method+uid) and reset the buffer.
+     * Publish one AMQP message per group (method+uid+recipient) and reset the buffer. Each one is serialized, published
+     * and freed before the next.
      */
     private function flushDeliveries() {
-        foreach ($this->pendingDeliveries as $delivery) {
-            if (isset($delivery['mergedReply'])) {
-                $mergedReply = $delivery['mergedReply']['calendar'];
-                $delivery['message'] = $mergedReply->serialize();
-                $mergedReply->destroy();
-                unset($delivery['mergedReply']);
-            }
+        $pendingDeliveries = $this->pendingDeliveries;
+        $this->pendingDeliveries = [];
+
+        foreach ($pendingDeliveries as $delivery) {
+            $calendar = $delivery['mergedReply']['calendar'] ?? $delivery['message'];
+            unset($delivery['mergedReply']);
+            $delivery['message'] = $calendar->serialize();
+            $calendar->destroy();
+
             if (!empty($this->currentOldMessage)) {
                 $delivery['oldMessage'] = $this->currentOldMessage;
             }
@@ -528,7 +549,6 @@ class AMQPSchedulePlugin extends Plugin {
             $delivery['connectedUser'] = $this->getConnectedUser();
             $this->publishLocalDelivery($delivery);
         }
-        $this->pendingDeliveries  = [];
         $this->currentOldMessage  = null;
         $this->currentCalendarId  = null;
     }

@@ -51,6 +51,69 @@ class AMQPSchedulePluginPayloadTest extends \PHPUnit\Framework\TestCase {
         });
     }
 
+    function testPendingInvitationsDoNotRepeatTheEventInMemory() {
+        $recipients = 200;
+        $text = str_repeat('x', 200 * 1024);
+        $event = \Sabre\VObject\Reader::read($this->eventWithAttendeeCn('Alice'));
+        $event->VEVENT->DESCRIPTION = $text;
+        // Unlike a recording publisher or a stub, it keeps nothing
+        $publisher = new class($text) {
+            public int $published = 0;
+
+            function __construct(private readonly string $text) {
+            }
+
+            function publish($topic, $payload) {
+                $this->published += (int) str_contains(str_replace("\r\n ", '', json_decode($payload, true)['message']), $this->text);
+            }
+        };
+        $server = new \Sabre\DAV\Server();
+        $server->httpRequest = new \Sabre\HTTP\Request('PUT', self::EVENT_PATH);
+        $plugin = new AMQPSchedulePlugin($publisher);
+        $server->addPlugin($plugin);
+
+        gc_collect_cycles();
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        for ($i = 0; $i < $recipients; $i++) {
+            $message = new \Sabre\VObject\ITip\Message();
+            $message->method = 'REQUEST';
+            $message->uid = 'latin1';
+            $message->sender = 'mailto:robertocarlos@realmadrid.com';
+            $message->recipient = "mailto:user$i@example.org";
+            $message->message = clone $event;
+            $plugin->scheduleLocalDelivery($message);
+        }
+        unset($message);
+        $this->assertSame(0, $publisher->published);
+        $plugin->afterWrite();
+
+        $this->assertSame($recipients, $publisher->published);
+        $this->assertLessThan($recipients * strlen($text) / 4, memory_get_peak_usage() - $before);
+    }
+
+    function testEachInvitationIsPublishedOnceAsItWasScheduled() {
+        $messages = [];
+        foreach (['alice', 'bob'] as $name) {
+            $message = new \Sabre\VObject\ITip\Message();
+            $message->method = 'REQUEST';
+            $message->uid = 'latin1';
+            $message->sender = 'mailto:robertocarlos@realmadrid.com';
+            $message->recipient = "mailto:$name@example.org";
+            $message->hasChange = true;
+            $message->message = \Sabre\VObject\Reader::read($this->eventWithAttendeeCn($name));
+            $this->plugin->scheduleLocalDelivery($message);
+            $messages[] = $message->message->serialize();
+        }
+
+        $this->plugin->afterWrite();
+        $this->plugin->afterWrite();
+
+        $published = array_map(fn($payload) => json_decode($payload, true), $this->publishedOn(AMQPSchedulePlugin::TOPIC_LOCAL_DELIVERY));
+        $this->assertSame($messages, array_column($published, 'message'));
+        $this->assertSame([['mailto:alice@example.org'], ['mailto:bob@example.org']], array_column($published, 'recipients'));
+    }
+
     private function publishedOn($topic) {
         return array_column(
             array_filter($this->publisher->published, fn($message) => $message[0] === $topic),

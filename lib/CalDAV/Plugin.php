@@ -8,6 +8,7 @@ use ESN\DAV\Sharing\Plugin as SPlugin;
 use ESN\DAV\VObjectCachePlugin;
 use ESN\Utils\ComponentNamedProperties;
 use ESN\Utils\Utils;
+use Sabre\CalDAV\ICalendar;
 use Sabre\DAV\Exception\BadRequest;
 use Sabre\DAV\Exception\UnsupportedMediaType;
 use Sabre\DAV\INode;
@@ -60,6 +61,7 @@ class Plugin extends \Sabre\CalDAV\Plugin {
         $server->on('calendarObjectChange', [$this, 'removeComponentNamedProperties'], self::PRIORITY_REMOVE_COMPONENT_NAMED_PROPERTIES);
         $server->on('calendarObjectChange', [$this, 'validateCalendarObjectBeforeScheduling'], self::PRIORITY_BEFORE_SCHEDULING);
         $server->on('calendarObjectChange', [$this, 'captureWrittenObject'], self::PRIORITY_CAPTURE_WRITTEN_OBJECT);
+        $server->on('propFind', [$this, 'propFindMaxAttendeesPerInstance']);
         $server->on('propFind', [$this, 'propFindSharedCalendar'], 151);
         $server->on('calendarObjectChange', [$this, 'validateUniqueUidInTeamCalendar'], self::PRIORITY_BEFORE_SCHEDULING);
         $server->on('beforeMove', [$this, 'validateBeforeMoveToTeamCalendar'], 40);
@@ -267,6 +269,13 @@ class Plugin extends \Sabre\CalDAV\Plugin {
             $this->server->tree->getNodeForPath($objectPath)->get(),
             VObjectCachePlugin::cacheFor($this->server)
         );
+    }
+
+    function propFindMaxAttendeesPerInstance(PropFind $propFind, INode $node) {
+        $limit = CalendarObjectLimits::resolve(CalendarObjectLimits::MAX_ATTENDEES_PER_EVENT);
+        if ($node instanceof ICalendar && $limit !== CalendarObjectLimits::UNLIMITED) {
+            $propFind->handle('{' . self::NS_CALDAV . '}max-attendees-per-instance', $limit);
+        }
     }
 
     function propFindSharedCalendar(PropFind $propFind, INode $node) {

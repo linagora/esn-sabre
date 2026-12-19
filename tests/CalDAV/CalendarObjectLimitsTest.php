@@ -54,6 +54,7 @@ class CalendarObjectLimitsTest extends \ESN\DAV\ServerMock {
     public static function limits(): array {
         return [
             'alarms' => [CalendarObjectLimits::MAX_ALARMS_PER_EVENT, 50, 'alarms'],
+            'overrides' => [CalendarObjectLimits::MAX_OVERRIDES_PER_OBJECT, 1000, 'overrides'],
         ];
     }
 
@@ -208,6 +209,26 @@ class CalendarObjectLimitsTest extends \ESN\DAV\ServerMock {
         $this->assertCount(1, $logs->getRecords());
         $this->assertTrue($logs->hasWarningRecords());
         $this->assertSame(['uid' => 'limited', 'omittedAlarms' => 2], $logs->getRecords()[0]->context);
+    }
+
+    function testReplyToAnotherOccurrenceIsMergedIntoAnEventAtTheLimit() {
+        Env::init([CalendarObjectLimits::MAX_OVERRIDES_PER_OBJECT => 3]);
+        $this->store($this->eventOf(self::ME, ['overrides' => 3]));
+
+        $this->assertDelivered('REPLY', $this->reply('20300120T090000Z'));
+        $this->assertSame(4, $this->storedCount('overrides'));
+    }
+
+    function testReplyTakingTheEventAboveTheLimitIsPropagatedToTheOtherAttendees() {
+        Env::init([CalendarObjectLimits::MAX_OVERRIDES_PER_OBJECT => 3]);
+        $event = str_replace("BEGIN:VEVENT\r\n", "BEGIN:VEVENT\r\nATTENDEE:mailto:janedoe@example.org\r\n", $this->eventOf(self::ME, ['overrides' => 3]));
+        $this->store($event);
+        $janeCalendar = $this->caldavBackend->createCalendar('principals/users/54b64eadf6d7d8e41d263e0c', 'events', []);
+        $this->caldavBackend->createCalendarObject($janeCalendar, 'jane.ics', $event);
+
+        $this->assertDelivered('REPLY', $this->reply('20300120T090000Z'));
+
+        $this->assertStringContainsString('RECURRENCE-ID:20300120T090000Z', $this->caldavBackend->getCalendarObject($janeCalendar, 'jane.ics')['calendardata']);
     }
 
     function testUpdateOfACopyStoredAboveTheLimitKeepsItsAlarms() {

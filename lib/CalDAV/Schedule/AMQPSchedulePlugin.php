@@ -445,9 +445,11 @@ class AMQPSchedulePlugin extends Plugin {
         $messages = $this->messagesNotIgnored($broker->parseEvent(null, $addresses, $sourceCalendar), $ignore);
 
         $this->withRecipientPrincipalsResolved($messages, function () use ($messages, $sourceCalendar) {
+            $sourceEvents = null;
             foreach ($messages as $message) {
                 if ($sourceCalendar) {
-                    $this->preservePublicAgendaMetadata($message, $sourceCalendar);
+                    $sourceEvents ??= CalendarObjectHelper::indexEventsByRecurrenceKey($sourceCalendar);
+                    $this->preservePublicAgendaMetadata($message, $sourceCalendar, $sourceEvents);
                 }
                 $this->deliver($message);
             }

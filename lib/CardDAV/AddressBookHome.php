@@ -407,9 +407,12 @@ class AddressBookHome extends \Sabre\CardDAV\AddressBookHome {
         foreach ($this->principal['groupPrincipals'] as $groupPrincipal) {
             foreach ($this->carddavBackend->getAddressBooksFor($groupPrincipal['uri']) as $addressBook) {
                 if (isset($this->sourcesOfSharedAddressBooks[(string)$addressBook['id']])) {
-                    $index = array_search($this->sourcesOfSharedAddressBooks[(string)$addressBook['id']], $children);
+                    $index = array_search($this->sourcesOfSharedAddressBooks[(string)$addressBook['id']], $children, true);
 
-                    array_splice($children, $index, 1);
+                    // Already removed when the owner holds the same group twice
+                    if ($index !== false) {
+                        array_splice($children, $index, 1);
+                    }
                 }
             }
         }

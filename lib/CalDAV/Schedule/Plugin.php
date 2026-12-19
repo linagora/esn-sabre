@@ -5,6 +5,7 @@ use ESN\CalDAV\Schedule\Exception\ForbiddenAttendeeSchedulingObjectChange;
 use ESN\CalDAV\TeamCalendarSchedulingRecipientPlugin;
 use ESN\CalDAV\Validation\CalendarObjectLimitExceeded;
 use ESN\CalDAV\Validation\CalendarObjectLimits;
+use ESN\CalDAV\Validation\CalendarObjectValidator;
 use ESN\CalDAV\VObjectPropertyRegistry;
 use ESN\DAV\VObjectCachePlugin;
 use ESN\DAV\Sharing\Plugin as SharingPlugin;
@@ -15,6 +16,7 @@ use Monolog\Logger;
 use Monolog\Handler\StreamHandler;
 use Sabre\CalDAV\ICalendarObject;
 use Sabre\CalDAV\Schedule\ISchedulingObject;
+use Sabre\DAV\Exception\BadRequest;
 use Sabre\DAV\Server;
 use
     Sabre\HTTP\RequestInterface,
@@ -147,7 +149,8 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         $previousRevision = $this->snapshotPreviousRevision($iTipMessage, $currentObject);
 
         // Checked before the broker merges the overrides of a REQUEST one by one into the stored copy
-        if (!$this->fitsCalendarObjectLimits($iTipMessage, $previousRevision, $iTipMessage->message, [CalendarObjectLimits::MAX_OVERRIDES_PER_OBJECT])) {
+        if (!$this->fitsCalendarObjectLimits($iTipMessage, $previousRevision, $iTipMessage->message, [CalendarObjectLimits::MAX_OVERRIDES_PER_OBJECT])
+            || !$this->hasStorableRules($iTipMessage, $previousRevision)) {
             return;
         }
 
@@ -194,6 +197,24 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         try {
             (new CalendarObjectLimits())->assertDeliverable($calendar, $previousRevision, fn() => $this->organizerCopy($iTipMessage), $settings);
         } catch (CalendarObjectLimitExceeded $e) {
+            $this->refuseUnprocessableDelivery($iTipMessage, $e);
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * The other messages bring no recurrence rule to the stored object.
+     */
+    private function hasStorableRules(ITip\Message $iTipMessage, ?VCalendar $previousRevision): bool {
+        if ($iTipMessage->method !== 'REQUEST') {
+            return true;
+        }
+
+        try {
+            (new CalendarObjectValidator())->validateDailyRules($iTipMessage->message, fn() => $previousRevision, fn() => $this->organizerCopy($iTipMessage));
+        } catch (BadRequest $e) {
             $this->refuseUnprocessableDelivery($iTipMessage, $e);
             return false;
         }

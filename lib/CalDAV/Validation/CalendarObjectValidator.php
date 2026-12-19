@@ -8,6 +8,7 @@ use Sabre\VObject\Component\VCalendar;
 use Sabre\VObject\InvalidDataException;
 use Sabre\VObject\Property;
 use Sabre\VObject\Property\ICalendar\DateTime as DateTimeProperty;
+use Sabre\VObject\Property\ICalendar\Recur;
 use Sabre\VObject\Recur\RRuleIterator;
 
 class CalendarObjectValidator {
@@ -40,6 +41,44 @@ class CalendarObjectValidator {
                 $this->assertDtEndNotBeforeDtStart($dtStart, $dtEnd);
             }
         }
+    }
+
+    /**
+     * Also runs on every write, iTIP deliveries included: RFC 5545 §3.3.10 only allows
+     * BYWEEKNO in a YEARLY rule. It is ignored in a DAILY one, which then recurs every day.
+     *
+     * @param callable(): ?VCalendar ...$references calendar objects already stored with such rules:
+     *        $vCalendar may hold as many as one of them. Only read when it holds some.
+     */
+    function validateDailyRules(VCalendar $vCalendar, callable ...$references): void {
+        $count = $this->countDailyRulesWithWeekNumbers($vCalendar);
+        if ($count === 0) {
+            return;
+        }
+
+        foreach ($references as $reference) {
+            $stored = $reference();
+            if ($stored && $this->countDailyRulesWithWeekNumbers($stored) >= $count) {
+                return;
+            }
+        }
+
+        $this->fail('BYWEEKNO MUST NOT be used in an RRULE or EXRULE when FREQ is DAILY');
+    }
+
+    private function countDailyRulesWithWeekNumbers(VCalendar $vCalendar): int
+    {
+        $count = 0;
+        foreach ($this->vevents($vCalendar) as $vevent) {
+            foreach (array_merge($vevent->select('RRULE'), $vevent->select('EXRULE')) as $rule) {
+                $parts = $rule instanceof Recur ? $rule->getParts() : [];
+                if (($parts['FREQ'] ?? null) === 'DAILY' && isset($parts['BYWEEKNO'])) {
+                    $count++;
+                }
+            }
+        }
+
+        return $count;
     }
 
     private function optionalDateTimeProperty(Component $vevent, string $name): ?DateTimeProperty

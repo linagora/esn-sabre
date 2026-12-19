@@ -251,8 +251,10 @@ class Plugin extends \Sabre\CalDAV\Plugin {
     }
 
     function validateCalendarObjectBeforeScheduling(RequestInterface $request, ResponseInterface $response, VCalendar $vCal, $calendarPath, &$modified, $isNew) {
-        $this->calendarObjectLimits->assertWritable($vCal, fn() => $isNew ? null : $this->storedCalendarObject($request->getPath()));
+        $storedCalendar = fn() => $isNew ? null : $this->storedCalendarObject($request->getPath());
+        $this->calendarObjectLimits->assertWritable($vCal, $storedCalendar);
         $this->calendarObjectValidator->validateEventDates($vCal);
+        $this->calendarObjectValidator->validateDailyRules($vCal, $storedCalendar);
 
         if ($this->server->getHTTPPrefer()['handling'] !== 'strict') {
             return;

@@ -156,6 +156,28 @@ class AddressBookHomeTest extends \PHPUnit\Framework\TestCase {
         $this->assertContains('contacts', $childrenNames);
     }
 
+    function testGetChildrenKeepsOwnAddressBooksWhenTheSameGroupIsListedTwice() {
+        $groupAddressBookId = $this->carddavBackend->createAddressBook($this->domainPrincipal, 'GAB', [ '{DAV:}acl' => [ '{DAV:}read' ] ]);
+        $this->carddavBackend->updateInvites(
+            $groupAddressBookId,
+            [
+                new \Sabre\DAV\Xml\Element\Sharee([
+                    'href' => self::USER_ID,
+                    'access' => SPlugin::ACCESS_READWRITE,
+                    'inviteStatus' => SPlugin::INVITE_ACCEPTED,
+                    'properties' => [ '{DAV:}displayname' => 'DelegatedGAB' ],
+                    'principal' => 'principals/users/' . self::USER_ID
+                ])
+            ]
+        );
+        $principal = $this->principal;
+        $principal['groupPrincipals'][] = $principal['groupPrincipals'][0];
+
+        $children = (new AddressBookHome($this->carddavBackend, $principal))->getChildren();
+
+        $this->assertEqualsCanonicalizing(['collected', 'contacts'], array_map(fn($child) => $child->getName(), $children));
+    }
+
     function testGetChildrenWithDisabledGroupAdressBook() {
         $createGroupAddressBookId = $this->carddavBackend->createAddressBook(
             $this->domainPrincipal,

@@ -63,6 +63,10 @@ class SubscriptionService {
         return $subscriptions;
     }
 
+    public function countSubscriptionsForUser(string $principalUri): int {
+        return $this->calendarSubscriptionDAO->countByPrincipalUri($principalUri);
+    }
+
     /**
      * Create a new subscription
      *

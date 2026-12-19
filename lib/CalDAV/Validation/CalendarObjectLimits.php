@@ -31,16 +31,10 @@ class CalendarObjectLimits {
         self::MAX_ATTENDEES_PER_EVENT => 1000,
     ];
 
-    const UNLIMITED = -1;
+    const UNLIMITED = Env::UNLIMITED;
 
     static function resolve(string $setting): int {
-        $limit = Env::getInteger($setting, self::DEFAULTS[$setting]);
-
-        if ($limit < 0) {
-            return self::UNLIMITED;
-        }
-
-        return $limit === 0 ? self::DEFAULTS[$setting] : $limit;
+        return Env::getLimit($setting, self::DEFAULTS[$setting]);
     }
 
     /**

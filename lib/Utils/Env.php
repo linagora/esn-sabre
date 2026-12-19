@@ -25,6 +25,9 @@ namespace ESN\Utils;
 #[\AllowDynamicProperties]
 class Env {
 
+    /** See getLimit */
+    const UNLIMITED = -1;
+
     /**
      * The "environment" section of config.json, keyed by variable name.
      */
@@ -141,5 +144,21 @@ class Env {
         $value = trim((string) $value);
 
         return is_numeric($value) ? (int) $value : $default;
+    }
+
+    /**
+     * The setting as an upper bound: a negative value disables it, unset, zero and unparseable
+     * values yield $default.
+     *
+     * @return int the limit, or Env::UNLIMITED
+     */
+    static function getLimit(string $name, int $default): int {
+        $limit = self::getInteger($name, $default);
+
+        if ($limit < 0) {
+            return self::UNLIMITED;
+        }
+
+        return $limit === 0 ? $default : $limit;
     }
 }

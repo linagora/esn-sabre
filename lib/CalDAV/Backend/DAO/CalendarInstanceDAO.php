@@ -10,7 +10,7 @@ class CalendarInstanceDAO extends BaseDAO {
     }
 
     public function findByPrincipalUri($principalUri, array $fields = [], array $sort = []) {
-        $query = ['principaluri' => $principalUri, 'hidden' => ['$ne' => true]];
+        $query = $this->visibleInstancesQuery($principalUri);
         $options = [];
 
         if (!empty($fields)) {
@@ -22,6 +22,17 @@ class CalendarInstanceDAO extends BaseDAO {
         }
 
         return $this->find($query, $options);
+    }
+
+    /**
+     * @return \MongoDB\BSON\ObjectId[]
+     */
+    public function findCalendarIdsByPrincipalUri(string $principalUri): array {
+        return $this->getCollection()->distinct('calendarid', $this->visibleInstancesQuery($principalUri));
+    }
+
+    private function visibleInstancesQuery($principalUri): array {
+        return ['principaluri' => $principalUri, 'hidden' => ['$ne' => true]];
     }
 
     public function findInstanceByPrincipalUriAndUri($principalUri, $calendarUri, $access = 1) {

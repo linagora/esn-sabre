@@ -2,6 +2,9 @@
 
 namespace ESN\CalDAV;
 
+use ESN\DAV\UserCollectionLimit;
+use Sabre\DAV\MkCol;
+
 #[\AllowDynamicProperties]
 class CalendarHome extends \Sabre\CalDAV\CalendarHome {
 
@@ -22,6 +25,25 @@ class CalendarHome extends \Sabre\CalDAV\CalendarHome {
 
             throw $e;
         }
+    }
+
+    /**
+     * Creates a calendar or a subscription asked by a client.
+     */
+    function createExtendedCollection($name, MkCol $mkCol) {
+        if ($this->holdsMaximumOfCalendars()) {
+            throw UserCollectionLimit::exceeded(UserCollectionLimit::MAX_CALENDARS, 'calendars');
+        }
+
+        parent::createExtendedCollection($name, $mkCol);
+    }
+
+    private function holdsMaximumOfCalendars(): bool {
+        return $this->caldavBackend instanceof Backend\Mongo && UserCollectionLimit::isReached(
+            UserCollectionLimit::MAX_CALENDARS,
+            $this->principalInfo['uri'],
+            fn() => $this->caldavBackend->countCalendarsForUser($this->principalInfo['uri'])
+        );
     }
 
     private function isOwnDefaultCalendar($name) {

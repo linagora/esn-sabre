@@ -15,6 +15,10 @@ class CalendarDAO extends BaseDAO {
         return $this->find($query, $options);
     }
 
+    public function countByIds(array $calendarIds): int {
+        return $this->count(['_id' => ['$in' => $calendarIds]]);
+    }
+
     public function createCalendar(array $calendarData) {
         $result = $this->insertOne($calendarData);
         return (string) $result->getInsertedId();

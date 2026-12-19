@@ -129,6 +129,28 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
         ];
     }
 
+    /**
+     * The number of address books a user owns, subscribed to, or received from another user whatever the status of
+     * the invite. The shares the user removed are left out, as in getSharedAddressBooksForUser.
+     *
+     * @param string[] $ignoredSourceIds address books whose shares are not counted
+     */
+    function countAddressBooksForUser(string $principalUri, array $ignoredSourceIds = []): int {
+        $owned = [ 'principaluri' => $principalUri ];
+        $shared = $this->visibleSharedAddressBooksQuery($principalUri);
+        if ($ignoredSourceIds) {
+            $shared['addressbookid'] = [ '$nin' => array_map(fn($id) => new \MongoDB\BSON\ObjectId($id), $ignoredSourceIds) ];
+        }
+
+        return $this->db->selectCollection($this->addressBooksTableName)->countDocuments($owned)
+            + $this->db->selectCollection($this->addressBookSubscriptionsTableName)->countDocuments($owned)
+            + $this->db->selectCollection($this->sharedAddressBooksTableName)->countDocuments($shared);
+    }
+
+    private function visibleSharedAddressBooksQuery($principalUri): array {
+        return [ 'principaluri' => $principalUri, 'hidden' => [ '$ne' => true ] ];
+    }
+
     function addressBookExists($principalUri, $uri) {
         $collection = $this->db->selectCollection($this->addressBooksTableName);
         $projection = [
@@ -416,7 +438,7 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
     function getSharedAddressBookSourcesForUser($principalUri) {
         $collection = $this->db->selectCollection($this->sharedAddressBooksTableName);
         $projection = [ 'uri' => 1, 'addressbookid' => 1, 'share_invitestatus' => 1 ];
-        $shares = $collection->find([ 'principaluri' => $principalUri, 'hidden' => [ '$ne' => true ] ], [ 'projection' => $projection ])->toArray();
+        $shares = $collection->find($this->visibleSharedAddressBooksQuery($principalUri), [ 'projection' => $projection ])->toArray();
         if (!$shares) {
             return [];
         }
@@ -795,7 +817,38 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
     }
 
     private function restoreHiddenSharedAddressBook($principalUri, $uri, array $properties): ?string {
-        $sourcePath = $properties['{http://open-paas.org/contacts}source']->getHref();
+        $query = $this->hiddenSharedAddressBookQuery($principalUri, $properties);
+        if ($query === null) {
+            return null;
+        }
+
+        $collection = $this->db->selectCollection($this->sharedAddressBooksTableName);
+        $addressBook = $collection->findOneAndUpdate($query, [ '$set' => $this->getSharedAddressBookRestorationValues($uri, $properties) ]);
+        if (!$addressBook) {
+            return null;
+        }
+
+        $this->eventEmitter->emit('sabre:addressBookSubscriptionCreated', [
+            [ 'path' => $this->buildAddressBookPath($principalUri, $uri) ]
+        ]);
+        return (string)$addressBook['_id'];
+    }
+
+    /**
+     * Whether createSubscription restores a share the user removed, instead of adding a subscription.
+     */
+    function hasHiddenSharedAddressBook($principalUri, array $properties): bool {
+        $query = $this->hiddenSharedAddressBookQuery($principalUri, $properties);
+
+        return $query !== null
+            && $this->db->selectCollection($this->sharedAddressBooksTableName)->findOne($query, [ 'projection' => [ '_id' => 1 ] ]) !== null;
+    }
+
+    /**
+     * @return array|null null when the source of the subscription is not an existing address book
+     */
+    private function hiddenSharedAddressBookQuery($principalUri, array $properties): ?array {
+        $sourcePath = ($properties['{http://open-paas.org/contacts}source'] ?? null)?->getHref() ?? '';
         if (count(explode('/', trim($sourcePath, '/'))) !== 3) {
             return null;
         }
@@ -810,21 +863,12 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
             return null;
         }
 
-        $collection = $this->db->selectCollection($this->sharedAddressBooksTableName);
-        $addressBook = $collection->findOneAndUpdate([
+        return [
             'principaluri' => $principalUri,
             'addressbookid' => new \MongoDB\BSON\ObjectId($addressBooks[0]['id']),
             'share_invitestatus' => SPlugin::INVITE_ACCEPTED,
             'hidden' => true
-        ], [ '$set' => $this->getSharedAddressBookRestorationValues($uri, $properties) ]);
-        if (!$addressBook) {
-            return null;
-        }
-
-        $this->eventEmitter->emit('sabre:addressBookSubscriptionCreated', [
-            [ 'path' => $this->buildAddressBookPath($principalUri, $uri) ]
-        ]);
-        return (string)$addressBook['_id'];
+        ];
     }
 
     private function getSharedAddressBookRestorationValues($uri, array $properties): array {
@@ -962,8 +1006,7 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
             'share_href' => 1,
             'share_displayname' => 1
         ];
-        $query = [ 'principaluri' => $principalUri, 'hidden' => [ '$ne' => true ] ];
-        $res = $collection->find($query, [ 'projection' => $projection ]);
+        $res = $collection->find($this->visibleSharedAddressBooksQuery($principalUri), [ 'projection' => $projection ]);
 
         $addressBooks = [];
         foreach ($res as $row) {

@@ -5,10 +5,36 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
-### New Features
+## [2.7.0] - 2026-12-17
+
+### Security
+
+ - Request bodies carrying a DTD (`<!DOCTYPE ...>`) are now refused with a `400` before any XML parsing, which protects against libxml2 CVE-2026-6653 (a use after free in the parsing of a DOCTYPE internal subset), for which Debian trixie will not ship a fixed package (#1017)
+
+## [2.7.0-rc1] - 2026-12-16
+
+### Security
+
+ - PROPFIND `/calendars/` no longer lists the calendar homes of the tenant (users, resources and team calendars) to users when `PRINCIPAL_PRIVACY` is enabled: any user could enumerate the directory of the tenant, then resolve each id to a name and an email address. A caller other than the technical user now gets only their own calendar home (#1015)
+
+## [2.6.4] - 2026-12-14
+
+### Added
+
+ - ISSUE-993 Team address books: an address book owned by a `principals/team-addressbooks/{id}` principal (`team_addressbooks` collection, managed by the side service) rather than by a user, reachable only by the users it is shared with (read, read-write or administration). Technical tokens of its domain create, rename, delete and share it; cross-domain access is rejected. Team address books are private by default; once published by a technical token or a sharing administrator, any user of the domain can subscribe to them. Users discover the team address books shared with them through `GET /addressbooks/{userId}.json?personal=true`, with the canonical source in `openpaas:source`, and contact messages identify the team address book even for changes made through a delegation. See [doc/TEAM-ADDRESSBOOK.md](doc/TEAM-ADDRESSBOOK.md) (#993)
+
+### Fixed
+
+ - ISSUE-1003 Writing, deleting or moving a card no longer fails with an error, after the card was already written and without any `sabre:contact:*` message published, when a subscriber of the address book no longer exists (removed user, legacy principal id): such a subscriber is now skipped (#1003)
+
+### Security
+
+ - Request bodies that libxml2 could read as an XML document with a document type declaration (`<!DOCTYPE ...>`) are refused with a `400`, right after authentication and before any XML parsing; so are XML bodies not encoded in UTF-8 (or US-ASCII), in which the declaration could be hidden. This keeps every request body away from the DTD parser of libxml2, and from libxml2 CVE-2026-6653 (use after free in `xmlParseInternalSubset`) that the Debian trixie package (2.9.14 based) still carries without a fix. No CalDAV, CardDAV or WebDAV client sends a DTD.
+ - Fix events, tasks and journals whose `CLASS` is `PRIVATE` or `CONFIDENTIAL` surrounded by whitespace (`CLASS: PRIVATE `) being served in full to delegates, sharees, public readers and subscribers. Migration 10 recomputes the stored classification of existing objects (#1004)
+
+### Kept from before
 
  - `POST /changelogs?action=prune`, with the admin credentials only (`SABRE_ADMIN_LOGIN`, `SABRE_ADMIN_PASSWORD`, no impersonation), deletes the sync changes older than their retention of every calendar and address book, so that a scheduler (the Twake Calendar side service) can prune them periodically. `DELETE /changelogs/{userId}` deletes all the changes of the calendars and address books a user owns; only the user (typically impersonated by the side service) can call it. The retention can now be set with `SABRE_CALENDAR_CHANGES_RETENTION_IN_DAYS` and `SABRE_ADDRESSBOOK_CHANGES_RETENTION_IN_DAYS` (default 90 days). See [doc/JSON-API.md](doc/JSON-API.md#post-changelogsactionprune)
- - ISSUE-993 Team address books: an address book owned by a `principals/team-addressbooks/{id}` principal (`team_addressbooks` collection, managed by the side service) rather than by a user, reachable only by the users it is shared with (read, read-write or administration). Technical tokens of its domain create, rename, delete and share it; cross-domain access is rejected. Team address books are private by default; once published by a technical token or a sharing administrator, any user of the domain can subscribe to them. Users discover the team address books shared with them through `GET /addressbooks/{userId}.json?personal=true`, with the canonical source in `openpaas:source`, and contact messages identify the team address book even for changes made through a delegation. See [doc/TEAM-ADDRESSBOOK.md](doc/TEAM-ADDRESSBOOK.md) (#993)
  - The event messages (`calendar:event:created`, `calendar:event:updated`, ...) carry the `syncToken` of the calendar holding the event, next to its `etag`, as the contact messages already do. The etag depends on the content only: the sync token lets a consumer tell an event deleted then recreated with the same content from a redelivered message. See [doc/storage/RABBITMQ.md](doc/storage/RABBITMQ.md#caldav--calendar-events)
  - ISSUE-931 Technical tokens can replace the `domain-members` ACL through the standard WebDAV `ACL` method, without deleting cards. An empty ACL removes ordinary member access while domain administrators retain access and backend synchronization continues. See [the API documentation](doc/DOMAIN-MEMBERS.md#acl-addressbooksdomainiddomain-members) (#931)
  - ISSUE-844 The PHP-FPM pool logs slow requests to the container log (`executing too slow`, by default after `PHP_FPM_SLOWLOG_TIMEOUT=5s`; `off` disables it). The backtrace and the `slow requests` counter need the `SYS_PTRACE` capability. A dedicated pool serves the FPM `/status` and `/ping` pages, so they still answer when every worker is busy. Nginx serves them on `PHP_FPM_STATUS_LISTEN` (default `127.0.0.1:8081`, never port 80). See [doc/CONFIGURE.md](doc/CONFIGURE.md#php-fpm-slow-log-and-status-page) (#844)
@@ -17,9 +43,6 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
  - Nginx rate limiting: `X-Forwarded-For` is trusted by default to key the limit on the client IP; `NGINX_TRUSTED_PROXIES` can restrict which peers may supply it, `NGINX_TRUSTED_CLIENTS_CIDR` exempts trusted clients such as the Twake Calendar side service, `NGINX_RATE_LIMIT=off` disables rate limiting, and `NGINX_RATE_LIMIT_STATUS` sets the rejection status. Invalid values stop the container at startup. See [doc/CONFIGURE.md](doc/CONFIGURE.md#nginx-rate-limiting)
  - ISSUE-536 The recurrence expansion limit is configurable through `SABRE_MAX_RECURRENCES` (default `3500`, negative disables it), so that long-running recurring series still return their occurrences in recent time ranges. See [doc/CONFIGURE.md](doc/CONFIGURE.md#recurrence-expansion) (#536)
  - ISSUE-425 Auto-provision users upon a DAV request — when an LDAP or impersonated user authenticates successfully but has no entry in the `users` collection yet, the entry is created on the fly (following the twake-calendar-side-service document format) instead of returning a `401`. Gated by the `AUTO_PROVISION` env var (default `true`). Needed upon migrations (#425)
-
-### Performance
-
  - ISSUE-869 The scheduling inbox items (`schedulingobjects`, a full copy of the event per invitation and meeting update received) now expire after 7 days instead of 56 by default (`database.schedulingObjectTTLInDays`), an estimated 10% of the MongoDB data. Startup applies a changed TTL to the existing index with `collMod`, instead of failing on `IndexOptionsConflict`. Add the missing `schedulingobjects { principaluri, uri }` index: the inbox item lookups and deletions were collection scans (#869)
  - ISSUE-868 The `calendarchanges` and `addressbookchanges` sync logs no longer grow forever: their rows are dated and `scripts/prune-change-logs.php` deletes the ones older than `calendarChangesRetentionInDays` / `addressBookChangesRetentionInDays` days (`database` section of `config.json`, default `90`, `0` disables pruning). It runs in the background at startup (`SABRE_PRUNE_CHANGES_ON_STARTUP`, default `true`) and can be run periodically. Pruning goes by sync token and raises a `prunedsynctoken` watermark on the calendar / address book before deleting: a client whose sync token is below it gets a `403` `DAV:valid-sync-token` and resyncs from scratch (RFC 6578 section 3.2). Migration 4 dates the existing rows from their `_id`. Deleting an address book now also deletes its changes. See [doc/storage/MONGO.md](doc/storage/MONGO.md#calendarchanges) (#868)
  - ISSUE-842 A request on one event no longer reads it from MongoDB once per `nodeExists` check (ACL check, `PUT` create-or-update choice, every realtime message): the existence check now resolves the node through the tree cache. A `GET` of an event goes from 2 `calendarobjects` reads down to 1, a `PUT` update from 4 down to 1 (#842)
@@ -29,21 +52,13 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
  - Multi-get lookups of calendar objects and cards query at most 512 URIs at a time, so that a request carrying thousands of hrefs does not turn into a single query that could hit the database timeout.
  - MongoDB indexes are created once when the container starts (`scripts/create-indexes.php`) instead of on every HTTP request, which sent 14 `createIndexes` commands per request. The `SHOULD_CREATE_INDEX` setting is removed.
  - Add the missing MongoDB indexes: `calendarinstances { calendarid, share_href }` (the sharees and public right lookups of a calendar were collection scans), `sharedaddressbooks { addressbookid, share_href }` and `{ principaluri }`, `addressbooksubscriptions { principaluri }` and `{ source }`. Drop the redundant `calendarobjects { calendarid }` and `cards { addressbookid }`, covered by the `{ calendarid, uri }` and `{ addressbookid, uri }` indexes.
-
-   Upgrade: the new indexes are created at startup. To drop the redundant ones, or if index creation fails at startup, run the `mongosh` script from [doc/storage/MONGO.md](doc/storage/MONGO.md#index-creation).
  - Real-time notifications convert each shared event to jCal once per write instead of once per message, which speeds up writes on events with many attendees or subscribers (#860)
  - A VALARM time-range `calendar-query` no longer evaluates every past instance of a long-running recurring event, only those whose reminders can fall in the range (#861)
  - Saving a recurring event bounded by an `UNTIL` no longer walks all its instances to store its time window, which for a long series also hit the recurrence limit and logged an error (#862, #863)
  - The calendar ICS export resolves a time zone definition only when its text has not been seen yet in the export, which speeds up the export of large calendars (#864)
-
-### Changes
-
  - **Behaviour change**: MongoDB index creation at container startup is retried (`MONGO_INDEX_CREATION_ATTEMPTS`, default `30`, every `MONGO_INDEX_CREATION_RETRY_DELAY` seconds, default `2`) and the container refuses to start when it still fails, instead of starting silently without any index, where every query is a collection scan. Set `MONGO_INDEX_CREATION_REQUIRED=false` to start anyway (with an `ERROR` log). See [doc/storage/MONGO.md](doc/storage/MONGO.md#index-creation) (#834)
  - **Behaviour change**: an LDAP infrastructure failure during Basic authentication (server down or unreachable, timeout, server busy/unavailable, service account bind failure, failing search) is now answered `503 Service Unavailable` instead of `401`, so that an outage is no longer mistaken for bad credentials. Only an answer of the directory about the credentials keeps returning `401`. LDAP operations now time out after `LDAP_TIMEOUT` seconds (default `5`) instead of hanging
  - **Behaviour change**: requests rejected by the Nginx rate limit are now answered `429 Too Many Requests` with `Retry-After: 1` and the CORS headers, instead of `503 Service Unavailable`. Clients and monitoring that treat 503 as a rate-limit signal must be updated, or set `NGINX_RATE_LIMIT_STATUS=503` to keep the previous status
-
-### Bug Fixes
-
  - The bulk free/busy route (`POST /calendars/freebusy`) accepts an optional `timezone` (IANA identifier, `400` when unknown) in which floating dates and times are read. All-day events used to be reported busy from UTC midnight to UTC midnight, so that a booking page offered the first hours of a Paris owner's day off (linagora/twake-calendar-side-service#1200). Without `timezone`, UTC is used as before
  - Sharees (read, read-write, administration) can read the owner's calendar again (`calendarserver:delegatedsource`, e.g. `REPORT /calendars/{ownerId}/{calendarId}.json`): since #411 enforces `{DAV:}read` on JSON REPORTs, they got `403`. The owner's calendar and its events now grant `{DAV:}read`, and only read, to these sharees. PRIVATE / CONFIDENTIAL events stay anonymized for them. Free-busy sharees, declined and revoked shares and other users still get `403`
  - Deleting a calendar now deletes its events. They were left behind in `calendarobjects` because the deletion filtered on an `ObjectId` while the calendar id is stored as a string there. Existing orphans can be listed with `db.calendarobjects.aggregate([{ $lookup: { from: "calendars", let: { id: "$calendarid" }, pipeline: [{ $match: { $expr: { $eq: [{ $toString: "$_id" }, "$$id"] } } }], as: "c" } }, { $match: { c: [] } }, { $count: "orphans" }])`.
@@ -72,12 +87,6 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
  - A `calendar-query` or `addressbook-query` with an empty `text-match` matches every value instead of being answered `500`; a `text-match` holding elements is answered `400` (#984)
  - Recurring events starting or running past 2038 are found again by `calendar-query` time ranges: their indexed time window was cut at 2038-01-01, and now ends at the actual end of the series, or at 9999-12-31 when it has none. Migration 8 recomputes the windows of the stored events (#985)
  - ISSUE-1009 `POST /itip`, the JSON creation and update of calendars, address books and subscriptions, and the JSON sync token `REPORT` now tell what is wrong when they answer `400`, instead of an empty body (#1009)
- - ISSUE-1003 Writing, deleting or moving a card no longer fails with an error, after the card was already written and without any `sabre:contact:*` message published, when a subscriber of the address book no longer exists (removed user, legacy principal id): such a subscriber is now skipped (#1003)
-
-### Security
-
- - Request bodies that libxml2 could read as an XML document with a document type declaration (`<!DOCTYPE ...>`) are refused with a `400`, right after authentication and before any XML parsing; so are XML bodies not encoded in UTF-8 (or US-ASCII), in which the declaration could be hidden. This keeps every request body away from the DTD parser of libxml2, and from libxml2 CVE-2026-6653 (use after free in `xmlParseInternalSubset`) that the Debian trixie package (2.9.14 based) still carries without a fix. No CalDAV, CardDAV or WebDAV client sends a DTD.
- - Fix events, tasks and journals whose `CLASS` is `PRIVATE` or `CONFIDENTIAL` surrounded by whitespace (`CLASS: PRIVATE `) being served in full to delegates, sharees, public readers and subscribers. Migration 10 recomputes the stored classification of existing objects (#1004)
  - Fix users enumerating the event UIDs stored in someone else's calendars through the JSON REPORT on a calendar home: the `uid` must now be a non-empty string (`400` otherwise), and an event the user cannot read answers `404` like a missing one (#821)
  - Fix a team calendar member taking over another member's personal event: an organizer handover is no longer accepted from a copy of the event in a team calendar that reuses its UID (#819)
  - Fix a team calendar member taking over another member's event by rewriting the UID of an older object of the team calendar: a `PUT` that changes the UID of a team calendar object is now refused, and the team calendar UID guards also apply to tasks (`VTODO`) and journals (`VJOURNAL`), which could change their UID or reuse one already held in the calendar (#919, #924)
@@ -87,9 +96,6 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
  - Fix a small well-formed XML body with an empty `<D:prop></D:prop>` (PROPPATCH, MKCOL, ...) holding a PHP worker forever
  - Only the owner and their delegates can read a scheduling inbox: any authenticated user could run a `calendar-query` REPORT on another user's inbox and learn what the invitations it holds contain, one filter at a time. Delivering invitations and free/busy lookups are unchanged
  - Kerberos: principals that the SPNEGO module would hand on altered to the application (cut at a `:`, ending in a newline, or with a realm that only starts with the configured one) are refused, and nginx refuses to start without `auth_gss_format_full` on, or with a configuration that reads `$remote_user` before the SPNEGO module runs
-
-### Kept from before
-
  - Fix events, tasks and journals whose `CLASS` is `PRIVATE` or `CONFIDENTIAL` surrounded by whitespace (`CLASS: PRIVATE `) being served in full to delegates, sharees, public readers and subscribers (#1004)
 
 ## [2.6.3] - 2026-12-10

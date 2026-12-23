@@ -66,6 +66,47 @@ class DotSegmentNameGuardTest extends PluginTestBase {
         $this->assertNull($this->caldavBackend->getCalendarObject($this->cal['id'], $storedName));
     }
 
+    static function requestsOnEncodedDotSegments(): array {
+        $requests = [];
+        foreach (['%2E', '%2e', '%2E%2E', '.%2e', '%2E/', '%2E.json', '%2E?a=b'] as $name) {
+            foreach (['DELETE', 'PROPFIND', 'GET', 'MOVE', 'COPY'] as $method) {
+                $requests[$method . ' ' . $name] = [$method, $name];
+            }
+        }
+
+        return $requests;
+    }
+
+    #[DataProvider('requestsOnEncodedDotSegments')]
+    function testRequestOnAnEncodedDotSegmentShouldNotReachTheAddressBook(string $method, string $name) {
+        $response = $this->request([
+            'REQUEST_METHOD' => $method,
+            'REQUEST_URI'    => $this->book1Path($name),
+            'HTTP_DESTINATION' => $this->book1Path('copy.vcf'),
+        ]);
+
+        $this->assertEquals(400, $response->status);
+        $this->assertNotFalse($this->carddavBackend->getCard($this->user1Book1Id, 'valid.vcf'));
+    }
+
+    #[DataProvider('absoluteAndRelativeDestinations')]
+    function testCopyOrMoveToAnEncodedDotSegmentShouldKeepTheAddressBook(string $method, string $prefix) {
+        $response = $this->copyOrMove($method, $this->book1Path('valid.vcf'), $prefix . $this->book1Path('%2E'));
+
+        $this->assertEquals(400, $response->status);
+        $this->assertNotFalse($this->carddavBackend->getCard($this->user1Book1Id, 'valid.vcf'));
+        $this->assertTrue($this->server->tree->nodeExists('addressbooks/' . $this->userTestId1 . '/book1'));
+    }
+
+    static function absoluteAndRelativeDestinations(): array {
+        return [
+            'COPY to a path' => ['COPY', ''],
+            'MOVE to a path' => ['MOVE', ''],
+            'COPY to a URL' => ['COPY', 'http://localhost'],
+            'MOVE to a URL' => ['MOVE', 'http://localhost'],
+        ];
+    }
+
     function testPutCardWithDotInNameShouldSucceed() {
         $response = $this->request($this->putRequest($this->book1Path('.hidden.vcf'), self::VALID_CARD, 'text/vcard'));
 

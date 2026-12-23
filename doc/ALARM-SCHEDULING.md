@@ -24,7 +24,9 @@ The complete behavior described in this document is guarded by:
 SABRE_EMAIL_VALARM_RECIPIENT_SCHEDULING=true
 ```
 
-When the flag is enabled, esn-sabre MUST apply all rules in this document.
+When the flag is enabled, esn-sabre MUST apply all rules in this document. The
+rules of [Received iTIP messages](#received-itip-messages) are a protection:
+they apply whatever the flag.
 
 ## Concepts
 
@@ -93,6 +95,26 @@ END:VALARM
 
 Cedric's copy contains the same alarm with only
 `ATTENDEE:mailto:cedric@example.org`. Bob's source keeps all three recipients.
+
+## Received iTIP messages
+
+The alarm service mails the `ATTENDEE` of a stored `ACTION:EMAIL` `VALARM` from
+the platform's own address. An iTIP message handed to `POST /itip` or to the
+`ITIP` verb may come from anyone, so before delivering it esn-sabre MUST:
+
+- remove every `ACTION:EMAIL` `VALARM` when the sender is not a user of the
+  platform: an outside organizer schedules no mail here;
+- otherwise apply the [recipient projection](#recipient-projection) again:
+  every alarm `ATTENDEE` except the recipient of the message is removed, and so
+  are the alarms left without any. The sender is only what the caller claims,
+  hence the projection is never taken for granted. An alarm naming an alias of
+  the recipient is one naming the recipient.
+
+Alarm properties whose name is invalid, such as `..ATTENDEE`, are dropped first:
+a later `PUT` would repair them into the real ones.
+
+Other alarms, such as `ACTION:DISPLAY`, only reach the calendar owner and are
+left as they are.
 
 ## Multiple alarms
 

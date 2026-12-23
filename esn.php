@@ -303,7 +303,7 @@ if (!empty($config['amqp']['host'])) {
     $server->addPlugin(new ESN\CalDAV\Schedule\AMQPSchedulePlugin($AMQPPublisher, $principalBackend));
 }
 
-$server->addPlugin(new ESN\CalDAV\Schedule\ITipPlugin());
+$server->addPlugin(new ESN\CalDAV\Schedule\ITipPlugin($principalBackend));
 
 $server->addPlugin(new ESN\CalDAV\ParticipationPlugin());
 

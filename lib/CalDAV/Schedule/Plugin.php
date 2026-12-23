@@ -950,7 +950,7 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         foreach ($calendarObject->select('VEVENT') as $event) {
             foreach ($event->select('VALARM') as $alarm) {
                 if (!isset($alarm->UID) || trim($alarm->UID->getValue()) === '') {
-                    $prefix = $this->isEmailAlarm($alarm)
+                    $prefix = EmailAlarms::isEmailAlarm($alarm)
                         ? ($isAttendeeCalendarWrite ? self::PERSONAL_MANAGED_VALARM_UID_PREFIX : self::ORGANIZER_MANAGED_VALARM_UID_PREFIX)
                         : 'alarm-';
                     $alarm->UID = $prefix . \Sabre\DAV\UUIDUtil::getUUID();
@@ -966,7 +966,7 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
      * @return int the number of EMAIL alarms of the organizer left out because of SABRE_MAX_ALARMS_PER_EVENT
      */
     private function preserveRecipientLocalVALARMs($oldEvent, $newEvent): int {
-        $newEmailAlarms = array_map(fn ($alarm) => clone $alarm, array_filter($newEvent->select('VALARM'), [$this, 'isEmailAlarm']));
+        $newEmailAlarms = array_map(fn ($alarm) => clone $alarm, array_filter($newEvent->select('VALARM'), [EmailAlarms::class, 'isEmailAlarm']));
 
         $newEmailAlarmUids = array_filter(array_map(fn ($alarm) => isset($alarm->UID) ? $alarm->UID->getValue() : null, $newEmailAlarms));
 
@@ -992,7 +992,7 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
     }
 
     private function shouldRemoveOldRecipientEmailAlarm($alarm, array $newEmailAlarmUids): bool {
-        if (!$this->isEmailAlarm($alarm)) {
+        if (!EmailAlarms::isEmailAlarm($alarm)) {
             return false;
         }
 
@@ -1002,10 +1002,6 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         }
 
         return in_array($alarmUid, $newEmailAlarmUids, true);
-    }
-
-    private function isEmailAlarm($alarm): bool {
-        return isset($alarm->ACTION) && strcasecmp($alarm->ACTION->getValue(), 'EMAIL') === 0;
     }
 
     /**
@@ -1020,7 +1016,7 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
 
             // The broker may rewrite VALARM attendees to the message recipient,
             // so rebuild EMAIL alarms from the organizer's original calendar.
-            foreach (array_filter($vevent->select('VALARM'), [$this, 'isEmailAlarm']) as $alarm) {
+            foreach (array_filter($vevent->select('VALARM'), [EmailAlarms::class, 'isEmailAlarm']) as $alarm) {
                 $vevent->remove($alarm);
             }
 
@@ -1028,15 +1024,10 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
                 continue;
             }
 
-            foreach (array_filter($sourceEvent->select('VALARM'), [$this, 'isEmailAlarm']) as $alarm) {
+            foreach (array_filter($sourceEvent->select('VALARM'), [EmailAlarms::class, 'isEmailAlarm']) as $alarm) {
                 $recipientAlarm = clone $alarm;
                 // Organizer aliases must not leak into an attendee's copied event.
-                foreach ($recipientAlarm->select('ATTENDEE') as $attendee) {
-                    if (strcasecmp((string)CalendarObjectHelper::calendarAddress($attendee), $message->recipient) !== 0) {
-                        $recipientAlarm->remove($attendee);
-                    }
-                }
-                if ($recipientAlarm->select('ATTENDEE')) {
+                if (EmailAlarms::addressTo($recipientAlarm, [$message->recipient])) {
                     $vevent->add($recipientAlarm);
                 }
             }

@@ -374,7 +374,7 @@ END:VCALENDAR'
         $this->tree[] = $this->calendarRoot;
 
         // Mirrors esn.php.
-        $this->server = new \Sabre\DAV\Server(new Tree(new \Sabre\DAV\SimpleCollection('root', $this->tree)));
+        $this->server = new Server(new Tree(new \Sabre\DAV\SimpleCollection('root', $this->tree)));
         $this->server->sapi = new \Sabre\HTTP\SapiMock();
 
         $this->registerPlugins();

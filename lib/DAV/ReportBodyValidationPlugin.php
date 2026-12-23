@@ -53,6 +53,10 @@ use \Sabre\Xml\ParseException;
  *     the multistatus, so such a name made `XMLWriter` throw a `ValueError`
  *     (500) while the response was written. The same sweep rejects with 400 a
  *     body holding an element name that `XMLWriter` would not write.
+ *
+ *  4. The multiget reports resolve their hrefs while the body is deserialised,
+ *     which is slow for a very long one (see ESN\DAV\Server): the length of
+ *     the hrefs of a REPORT is checked beforehand.
  */
 #[\AllowDynamicProperties]
 class ReportBodyValidationPlugin extends ServerPlugin {
@@ -97,6 +101,7 @@ class ReportBodyValidationPlugin extends ServerPlugin {
 
     function httpReport(RequestInterface $request, ResponseInterface $response) {
         $this->assertWellFormedBody($request, $response);
+        self::assertHrefLengths($request->getBodyAsString());
 
         $result = $this->parseReportBody($request, $rootElementName);
         $this->normalizeTextMatches($result);
@@ -108,6 +113,30 @@ class ReportBodyValidationPlugin extends ServerPlugin {
 
         // Interrupt the event chain: the REPORT has been handled
         return false;
+    }
+
+    /**
+     * @param string $body a well-formed XML document, or an empty string
+     */
+    private static function assertHrefLengths(string $body): void {
+        if (strlen($body) <= \ESN\DAV\Server::MAX_HREF_LENGTH) {
+            return;
+        }
+
+        $reader = new \XMLReader();
+        $reader->XML($body, null, LIBXML_NONET);
+
+        // The text of an href can be split in several nodes (CDATA, comments...).
+        $href = null;
+        while ($reader->read()) {
+            if ('href' === $reader->localName && 'DAV:' === $reader->namespaceURI) {
+                $href = \XMLReader::ELEMENT === $reader->nodeType && !$reader->isEmptyElement ? '' : null;
+            } else if (null !== $href && $reader->hasValue && \XMLReader::COMMENT !== $reader->nodeType) {
+                $href .= $reader->value;
+                \ESN\DAV\Server::assertHrefLength($href);
+            }
+        }
+        $reader->close();
     }
 
     private function parseReportBody(RequestInterface $request, &$rootElementName) {

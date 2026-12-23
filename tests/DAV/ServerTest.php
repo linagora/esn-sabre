@@ -3,6 +3,7 @@
 namespace ESN\DAV;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use Sabre\DAV\Exception\BadRequest;
 use Sabre\DAV\Exception\Forbidden;
 
 class ServerTest extends \PHPUnit\Framework\TestCase {
@@ -31,5 +32,14 @@ class ServerTest extends \PHPUnit\Framework\TestCase {
         $this->assertSame('calendars/home', $server->calculateUri('dav/calendars/home'));
         $this->expectException(Forbidden::class);
         $server->calculateUri('calendars/home');
+    }
+
+    function testCalculateUriShouldRefuseATooLongHref() {
+        $server = new Server([]);
+        $longest = '/' . str_repeat('a', Server::MAX_HREF_LENGTH - 1);
+
+        $this->assertSame(substr($longest, 1), $server->calculateUri($longest));
+        $this->expectException(BadRequest::class);
+        $server->calculateUri($longest . 'a');
     }
 }

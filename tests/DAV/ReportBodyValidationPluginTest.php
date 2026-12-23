@@ -54,6 +54,51 @@ class ReportBodyValidationPluginTest extends \PHPUnit\Framework\TestCase {
         return $this->request('REPORT', $body);
     }
 
+    #[\PHPUnit\Framework\Attributes\DataProvider('tooLongHrefs')]
+    function testReportWithATooLongHrefShouldAnswerBadRequestBeforeResolvingIt(string $href) {
+        $server = $this->prepareServer();
+        $parsed = false;
+        $server->xml->elementMap['{urn:ietf:params:xml:ns:caldav}calendar-multiget'] = function($reader) use (&$parsed) {
+            $parsed = true;
+            $reader->next();
+        };
+        $server->httpRequest = new \Sabre\HTTP\Request('REPORT', '/', ['Content-Type' => 'application/xml'], self::multiGet($href));
+        $server->exec();
+
+        $this->assertEquals(400, $server->httpResponse->getStatus());
+        $this->assertStringContainsString('An href is limited to', $server->httpResponse->getBodyAsString());
+        $this->assertFalse($parsed);
+    }
+
+    static function tooLongHrefs(): array {
+        $half = str_repeat('/a', Server::MAX_HREF_LENGTH / 4);
+
+        return [
+            'one text node' => [$half . $half . '/'],
+            'text and CDATA' => [$half . '<![CDATA[' . $half . ']]>/'],
+            'text around a comment' => [$half . '<!-- c -->' . $half . '/'],
+        ];
+    }
+
+    function testReportWithManyHrefsOfTheLongestLengthShouldNotBeRefusedForTheirLength() {
+        $longest = '/' . str_repeat('a', Server::MAX_HREF_LENGTH - 1);
+
+        $response = $this->report(self::multiGet($longest . "</D:href>\n<D:href>" . $longest));
+
+        $this->assertStringNotContainsString('An href is limited to', $response->getBodyAsString());
+    }
+
+    function testReportWithALongTextAfterAnEmptyHrefShouldNotBeRefusedForItsLength() {
+        $response = $this->report(self::multiGet('</D:href><D:href/><D:other>' . str_repeat('a', Server::MAX_HREF_LENGTH + 1) . '</D:other><D:href>/'));
+
+        $this->assertStringNotContainsString('An href is limited to', $response->getBodyAsString());
+    }
+
+    private static function multiGet(string $href): string {
+        return '<C:calendar-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:getetag/></D:prop>'
+            . '<D:href>' . $href . '</D:href></C:calendar-multiget>';
+    }
+
     function testJsonBodyShouldAnswerBadRequest() {
         $response = $this->report('{"match":{"start":"20261001T000000","end":"20261101T000000"}}');
 

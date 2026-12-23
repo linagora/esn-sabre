@@ -5,16 +5,21 @@ namespace ESN\DAV;
 use Sabre\DAV\Exception\BadRequest;
 use Sabre\DAV\Server;
 use Sabre\DAV\ServerPlugin;
+use Sabre\HTTP\RequestInterface;
 use Sabre\Uri;
 
 /**
  * Refuses to bind a resource named "." or "..".
  *
- * Sabre removes the literal dot segments of a request URL, but decodes the
- * path afterwards: a PUT to ".../book/%2E" creates a resource named ".". Its
- * href is then listed as ".../book/.", which a client resolving URLs per
- * WHATWG turns into ".../book/": deleting that card deletes the whole address
- * book (or calendar).
+ * The href of a resource named "." is listed as ".../book/.", which a client
+ * resolving URLs per WHATWG turns into ".../book/": deleting that card deletes
+ * the whole address book (or calendar).
+ *
+ * What ".../book/%2E" designates depends on the version of sabre/uri: a resource
+ * named ".", or the address book itself, which a DELETE, or a COPY or MOVE of a
+ * card to that destination, would then delete. A request whose URL or
+ * Destination holds a percent-encoded dot segment is refused before any handler
+ * runs. Literal dot segments are still resolved by Sabre.
  *
  * beforeBind is emitted for every new binding: PUT creating a resource, MKCOL,
  * and the destination of COPY and MOVE. Names which become a dot segment once
@@ -25,12 +30,37 @@ class DotSegmentNameGuardPlugin extends ServerPlugin {
 
     private const DOT_SEGMENTS = ['.', '..'];
 
+    // After BasePlugin removed ".json" from the URL (15), which can reveal a dot
+    // segment ("%2E.json"), and before the ACL checks (20).
+    private const BEFORE_METHOD_PRIORITY = 16;
+
     function initialize(Server $server) {
+        $server->on('beforeMethod:*', [$this, 'refuseEncodedDotSegments'], self::BEFORE_METHOD_PRIORITY);
         $server->on('beforeBind', [$this, 'beforeBind'], 10);
     }
 
     function getPluginName() {
         return 'dot-segment-name-guard';
+    }
+
+    function refuseEncodedDotSegments(RequestInterface $request) {
+        foreach ([$request->getUrl(), $request->getHeader('Destination') ?? ''] as $url) {
+            if (self::hasEncodedDotSegment($url)) {
+                throw new BadRequest('Percent-encoded "." and ".." path segments are not allowed');
+            }
+        }
+
+        return true;
+    }
+
+    private static function hasEncodedDotSegment(string $url): bool {
+        foreach (explode('/', explode('?', $url, 2)[0]) as $segment) {
+            if (str_contains($segment, '%') && in_array(rawurldecode($segment), self::DOT_SEGMENTS, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     function beforeBind($path) {

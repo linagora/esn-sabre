@@ -129,6 +129,73 @@ class ReceivedEmailAlarmsTest extends \ESN\DAV\ServerMock {
         $this->assertStringNotContainsString($unexpected, $this->stored());
     }
 
+    public static function receivedUids(): array {
+        return [
+            'forged personal UID' => ['alarm-personal-1111'],
+            'UID of another client' => ['1111'],
+            'blank UID' => [' '],
+            'organizer UID' => ['alarm-organizer-1111'],
+        ];
+    }
+
+    #[DataProvider('receivedUids')]
+    function testAReceivedAlarmIsReplacedThenRemovedByLaterUpdates(string $uid) {
+        $this->deliver(self::COLLEAGUE, [$this->emailAlarm($uid, [self::ME])]);
+        $this->assertOnlyOrganizerAlarm('-PT10M');
+
+        $this->deliver(self::COLLEAGUE, [$this->emailAlarm($uid, [self::ME], '-PT20M')], 2);
+        $this->assertOnlyOrganizerAlarm('-PT20M');
+
+        $this->deliver(self::COLLEAGUE, [], 3);
+        $this->assertSame([], $this->storedEmailAlarms());
+    }
+
+    function testAnUpdateReplacesTheAlarmStoredUnderTheUidOfTheOrganizer() {
+        $this->store([$this->emailAlarm('1111', [self::ME])]);
+
+        $this->deliver(self::COLLEAGUE, [$this->emailAlarm('1111', [self::ME], '-PT20M')], 2);
+
+        $this->assertOnlyOrganizerAlarm('-PT20M');
+    }
+
+    public static function filteredAlarms(): array {
+        return [
+            'of an outsider' => [self::OUTSIDER, [self::ME, self::VICTIM]],
+            'no longer naming the recipient' => [self::COLLEAGUE, [self::VICTIM]],
+        ];
+    }
+
+    #[DataProvider('filteredAlarms')]
+    function testAnUpdateRemovesTheAlarmStoredBeforeTheFilter(string $organizer, array $recipients) {
+        $this->store([$this->emailAlarm('1111', [self::ME, self::VICTIM])], $organizer);
+
+        $this->deliver($organizer, [$this->emailAlarm('1111', $recipients, '-PT20M')], 2);
+
+        $this->assertStringContainsString('SUMMARY:Invitation 2', $this->stored());
+        $this->assertSame([], $this->storedEmailAlarms());
+    }
+
+    function testAReceivedUidDoesNotReplaceAPersonalAlarm() {
+        $this->store([$this->emailAlarm('alarm-personal-1111', [self::ME])]);
+
+        $this->deliver(self::COLLEAGUE, [$this->emailAlarm('alarm-personal-1111', [self::ME], '-PT20M')], 2);
+
+        $triggers = array_map(fn($alarm) => $alarm->TRIGGER->getValue(), $this->storedEmailAlarms());
+        $this->assertEqualsCanonicalizing(['-PT10M', '-PT20M'], $triggers);
+        $this->assertStringContainsString('UID:alarm-personal-1111', $this->stored());
+    }
+
+    private function assertOnlyOrganizerAlarm(string $trigger): void {
+        $alarms = $this->storedEmailAlarms();
+        $this->assertCount(1, $alarms);
+        $this->assertStringStartsWith('alarm-organizer-', (string) $alarms[0]->UID);
+        $this->assertSame($trigger, $alarms[0]->TRIGGER->getValue());
+    }
+
+    private function store(array $alarms, string $organizer = self::COLLEAGUE): void {
+        $this->caldavBackend->createCalendarObject($this->cal['id'], self::UID . '.ics', $this->event($organizer, $alarms));
+    }
+
     private function deliver(string $organizer, array $alarms, int $sequence = 1, string $verb = 'POST', bool $recurring = false): void {
         $this->scheduleStatus = null;
         $request = \Sabre\HTTP\Sapi::createFromServerArray([

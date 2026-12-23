@@ -2,6 +2,7 @@
 
 namespace ESN\CalDAV\Schedule;
 
+use Sabre\DAV\UUIDUtil;
 use Sabre\VObject\Component\VCalendar;
 use Sabre\VObject\Property;
 use Sabre\VObject\StringUtil;
@@ -10,6 +11,9 @@ use Sabre\VObject\StringUtil;
  * The EMAIL alarms of an event: the platform mails each of their ATTENDEE, from its own address.
  */
 final class EmailAlarms {
+    public const ORGANIZER_UID_PREFIX = 'alarm-organizer-';
+    public const PERSONAL_UID_PREFIX = 'alarm-personal-';
+
     /**
      * Any ACTION counts: sabre/vobject and the alarm service do not pick the same one when an alarm has several.
      * So does one that sabre turns into EMAIL when it repairs the object on a later PUT.
@@ -72,6 +76,36 @@ final class EmailAlarms {
         }
 
         return (bool) $alarm->select('ATTENDEE');
+    }
+
+    /**
+     * Marks every EMAIL alarm as the organizer's, whatever the UID they wrote: the recipient's copy
+     * would keep an alarm passing for a personal one through every later update.
+     */
+    public static function giveToOrganizer(VCalendar $calendar): void {
+        foreach (self::emailAlarms($calendar) as $alarm) {
+            $alarm->UID = self::organizerUid(isset($alarm->UID) ? (string) $alarm->UID->getValue() : '');
+        }
+    }
+
+    /**
+     * @return string[] the UIDs its EMAIL alarms have, but those of personal alarms: an organizer has no say on these
+     */
+    public static function organizerUidsIn(VCalendar $calendar): array {
+        $uids = array_map(fn($alarm) => isset($alarm->UID) ? (string) $alarm->UID->getValue() : '', array_values(self::emailAlarms($calendar)));
+
+        return array_values(array_filter($uids, fn($uid) => trim($uid) !== '' && !str_starts_with($uid, self::PERSONAL_UID_PREFIX)));
+    }
+
+    /**
+     * The same received UID always gives the same one: the alarm keeps its identity across updates.
+     */
+    private static function organizerUid(string $receivedUid): string {
+        if (str_starts_with($receivedUid, self::ORGANIZER_UID_PREFIX)) {
+            return $receivedUid;
+        }
+
+        return self::ORGANIZER_UID_PREFIX . (trim($receivedUid) === '' ? UUIDUtil::getUUID() : sha1($receivedUid));
     }
 
     public static function isIn(VCalendar $calendar): bool {

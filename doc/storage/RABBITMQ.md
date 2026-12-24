@@ -2,6 +2,8 @@
 
 All messages are published as JSON. Each topic is used directly as the **exchange name**; the routing key is empty.
 
+Sabre publishes over its own AMQP connection, or through the Twake Calendar side service publish API when `SIDE_SERVICE_PUBLISH_URL` and `SIDE_SERVICE_PUBLISH_SECRET` are set (see [CONFIGURE.md](../CONFIGURE.md#runtime-settings)). The messages are the same either way.
+
 ---
 
 ## CalDAV — Calendar events

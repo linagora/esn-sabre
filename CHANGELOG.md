@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Performance
+
+ - ISSUE-946 The RabbitMQ messages can be published through the Twake Calendar side service publish API (`SIDE_SERVICE_PUBLISH_URL`, `SIDE_SERVICE_PUBLISH_SECRET`), which keeps its RabbitMQ connection and channels open, instead of opening an AMQP connection on every `PUT`, `DELETE` and iTIP request (about 4 ms of a 30 ms write). The messages of a request are sent in one call at its end, whatever their count and exchanges. Unset, Sabre publishes over AMQP as before. See [doc/CONFIGURE.md](doc/CONFIGURE.md#runtime-settings) (#946)
+
 ## [2.7.0] - 2026-12-17
 
 ### Security

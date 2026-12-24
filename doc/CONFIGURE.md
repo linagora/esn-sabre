@@ -102,6 +102,8 @@ of `config.json`.
 | `SABRE_MAX_CALENDARS_PER_USER` | `256` | Number of calendars from which a user cannot add one; See [collections per user](#collections-per-user) |
 | `SABRE_MAX_ADDRESS_BOOKS_PER_USER` | `256` | Number of address books from which a user cannot add one; See [collections per user](#collections-per-user) |
 | `SABRE_CONTACT_SEARCH_MIN_LENGTH` | `3` | Minimum length, in characters, of the `search` of a contact listing; a shorter search returns no contact. `0` or negative removes the minimum. See [JSON API](JSON-API.md) |
+| `SIDE_SERVICE_PUBLISH_URL` | unset — publish over AMQP | URL of the [Twake Calendar side service publish API](https://github.com/linagora/twake-calendar-side-service/blob/main/docs/apis/amqpPublishApi.md), e.g. `http://tcalendar-side-service:82/publish`. When set with `SIDE_SERVICE_PUBLISH_SECRET`, the RabbitMQ messages are published through the side service, which keeps its RabbitMQ connection open, instead of opening an AMQP connection per request. Without the secret, a warning is logged and the messages go over AMQP |
+| `SIDE_SERVICE_PUBLISH_SECRET` | unset | Bearer token of the side service publish API, one of its `amqp.publish.api.secrets` |
 | `LOG_TRACE` | `false` | Add exception stack traces to the logs |
 
 Both spellings are equivalent — as an ENV variable:

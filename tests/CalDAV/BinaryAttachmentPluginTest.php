@@ -110,6 +110,58 @@ ICS;
         $this->assertSame('https://tung-drive.linagora.com/files/agenda.pdf', (string) reset($attachments));
     }
 
+    static function scriptAttachmentsInEveryMode() {
+        $scriptLinks = [
+            'ATTACH:javascript:alert(document.domain)',
+            'ATTACH;VALUE=URI:VBScript:msgbox(1)',
+            'ATTACH;FMTTYPE=text/html:data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==',
+            "ATTACH: java\tscript:alert(1)",
+        ];
+        $modes = [BinaryAttachmentPlugin::MODE_ALLOW, BinaryAttachmentPlugin::MODE_FILTER, BinaryAttachmentPlugin::MODE_REJECT];
+
+        return array_merge(...array_map(
+            fn(string $mode) => array_map(fn(string $link) => [$mode, $link], $scriptLinks),
+            $modes
+        ));
+    }
+
+    #[DataProvider('scriptAttachmentsInEveryMode')]
+    function testScriptUriAttachmentIsRemovedWithoutTrustedBase(string $mode, string $attachment) {
+        $vcal = VObject\Reader::read(implode("\r\n", [
+            'BEGIN:VCALENDAR',
+            'VERSION:2.0',
+            'BEGIN:VEVENT',
+            'UID:script-attach',
+            'DTSTART:20260322T090000Z',
+            'DTEND:20260322T100000Z',
+            $attachment,
+            'ATTACH:https://example.com/files/agenda.pdf',
+            'END:VEVENT',
+            'END:VCALENDAR'
+        ]));
+
+        $modified = $this->emitCalendarObjectChange($mode, $vcal);
+
+        $this->assertTrue($modified);
+        $attachments = $vcal->VEVENT->select('ATTACH');
+        $this->assertCount(1, $attachments);
+        $this->assertSame('https://example.com/files/agenda.pdf', (string) reset($attachments));
+    }
+
+    function testItipFilterRemovesScriptUriAttachmentWithoutTrustedBase() {
+        $vcal = VObject\Reader::read(str_replace(
+            'https://example.com/files/agenda.pdf',
+            "https://example.com/files/agenda.pdf\nATTACH:javascript:alert(1)",
+            $this->calendarWithBinaryAttach()
+        ));
+
+        $this->assertTrue((new BinaryAttachmentPlugin(BinaryAttachmentPlugin::MODE_ALLOW))->filterCalendar($vcal));
+        $this->assertCount(0, array_filter(
+            $vcal->VEVENT->select('ATTACH'),
+            fn($attachment) => str_starts_with((string) $attachment, 'javascript:')
+        ));
+    }
+
     static function attachmentsWhoseNameSabreRepairs() {
         return [
             ['..ATTACH:https://evil.test/a.pdf'],

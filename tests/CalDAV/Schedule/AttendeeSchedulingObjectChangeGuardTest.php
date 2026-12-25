@@ -4,6 +4,7 @@ namespace ESN\CalDAV\Schedule;
 
 use ESN\CalDAV\Schedule\Exception\ForbiddenAttendeeSchedulingObjectChange;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Sabre\VObject\Component\VCalendar;
 use Sabre\VObject\Reader;
 use Sabre\VObject\Settings;
 
@@ -868,8 +869,12 @@ class AttendeeSchedulingObjectChangeGuardTest extends \PHPUnit\Framework\TestCas
     }
 
     private function assertRefused(string $oldObject, string $newObject, string $propertyName): void {
+        $this->assertParsedRefused(Reader::read($oldObject), Reader::read($newObject), $propertyName);
+    }
+
+    private function assertParsedRefused(VCalendar $oldObject, VCalendar $newObject, string $propertyName): void {
         try {
-            AttendeeSchedulingObjectChangeGuard::assertAllowed(Reader::read($oldObject), Reader::read($newObject), self::FORBIDDEN_PROPERTIES);
+            AttendeeSchedulingObjectChangeGuard::assertAllowed($oldObject, $newObject, self::FORBIDDEN_PROPERTIES);
             $this->fail($propertyName . ' change should be refused');
         } catch (ForbiddenAttendeeSchedulingObjectChange $e) {
             $this->assertSame('Attendees are not allowed to change ' . $propertyName . ' on scheduling objects', $e->getMessage());
@@ -998,6 +1003,25 @@ class AttendeeSchedulingObjectChangeGuardTest extends \PHPUnit\Framework\TestCas
             self::calendar(self::master($kind), self::master($kind, ['SUMMARY' => 'SUMMARY:Rewritten'])),
             'DTSTART'
         );
+    }
+
+    public static function organizerOwnedLinesWhoseNameSabreRepairs(): iterable {
+        foreach (SeriesKind::cases() as $kind) {
+            yield "$kind->value / SUMMARY" => [$kind, '..SUMMARY:Rewritten', 'SUMMARY'];
+            yield "$kind->value / LOCATION" => [$kind, '..LOCATION:Elsewhere', 'LOCATION'];
+            yield "$kind->value / ORGANIZER" => [$kind, '..ORGANIZER:mailto:mallory@example.org', 'ORGANIZER'];
+            yield "$kind->value / DTSTART" => [$kind, '..DTSTART;VALUE=DATE:20350102', 'DTSTART'];
+        }
+    }
+
+    // linagora/esn-sabre#1030: Sabre's REPAIR renames ".SUMMARY" to SUMMARY but leaves it filed under its old name
+    #[DataProvider('organizerOwnedLinesWhoseNameSabreRepairs')]
+    public function testAttendeeCannotChangeAnOrganizerOwnedFieldThroughALineWhoseNameSabreRepaired(SeriesKind $kind, string $line, string $propertyName): void {
+        $newObject = Reader::read(self::calendar(['REPAIRED' => $line] + self::master($kind)));
+        // what Sabre\CalDAV\Plugin::validateICalendar does before emitting calendarObjectChange
+        $newObject->validate(\Sabre\VObject\Node::PROFILE_CALDAV | \Sabre\VObject\Node::REPAIR);
+
+        $this->assertParsedRefused(Reader::read(self::calendar(self::master($kind))), $newObject, $propertyName);
     }
 
     #[DataProvider('seriesKinds')]

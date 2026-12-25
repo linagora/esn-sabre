@@ -8,6 +8,7 @@ use Sabre\DAV\Server;
 use Sabre\DAV\Xml\Element\Sharee;
 use Sabre\HTTP\Request;
 use Sabre\HTTP\Response;
+use Sabre\VObject\Component\VCalendar;
 use Sabre\VObject\Reader;
 
 /**
@@ -195,6 +196,37 @@ class TeamCalendarWriteGuardsTest extends \PHPUnit\Framework\TestCase {
         $this->assertTrue($this->emitCalendarObjectChange('PUT', 'team/team1.ics', false, $data));
     }
 
+    public static function meetingsWhoseNamesSabreRepairs(): array {
+        return [
+            'organizer' => ["..ORGANIZER:mailto:reader@example.com\r\nATTENDEE:mailto:other@example.com\r\n",
+                'The ORGANIZER must be a write-enabled team calendar member.'],
+            'organizer and attendee' => ["..ORGANIZER:mailto:reader@example.com\r\n..ATTENDEE:mailto:other@example.com\r\n",
+                'The ORGANIZER must be a write-enabled team calendar member.'],
+            'attendee without organizer' => ["..ATTENDEE:mailto:other@example.com\r\n",
+                'A VEVENT with ATTENDEE properties must also have an ORGANIZER.']
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('meetingsWhoseNamesSabreRepairs')]
+    function testPutOfAMeetingWhosePropertyNamesSabreRepairedIntoATeamCalendarIsChecked(string $meeting, string $message) {
+        $data = str_replace("DTEND:", $meeting . "DTEND:", $this->event(self::EXISTING_UID));
+        $vCal = Reader::read($data);
+        // what Sabre\CalDAV\Plugin::validateICalendar does before emitting calendarObjectChange
+        $vCal->validate(\Sabre\VObject\Node::PROFILE_CALDAV | \Sabre\VObject\Node::REPAIR);
+
+        $this->expectForbidden($message);
+
+        $this->emitCalendarObjectChangeOf('PUT', 'team/team1.ics', false, $vCal);
+    }
+
+    function testPutOfAMeetingWhoseOrganizerNameSabreRepairedIsAcceptedForAWriteEnabledMember() {
+        $meeting = "..ORGANIZER:mailto:writer@example.com\r\n..ATTENDEE:mailto:other@example.com\r\n";
+        $vCal = Reader::read(str_replace("DTEND:", $meeting . "DTEND:", $this->event(self::EXISTING_UID)));
+        $vCal->validate(\Sabre\VObject\Node::PROFILE_CALDAV | \Sabre\VObject\Node::REPAIR);
+
+        $this->assertTrue($this->emitCalendarObjectChangeOf('PUT', 'team/team1.ics', false, $vCal));
+    }
+
     public static function overrideOrganizersDifferingFromTheMaster(): array {
         return [
             'empty' => [''],
@@ -261,7 +293,10 @@ class TeamCalendarWriteGuardsTest extends \PHPUnit\Framework\TestCase {
     }
 
     private function emitCalendarObjectChange(string $method, string $objectPath, bool $isNew, ?string $data = null): bool {
-        $vCal = Reader::read($data ?? $this->event(self::EXISTING_UID));
+        return $this->emitCalendarObjectChangeOf($method, $objectPath, $isNew, Reader::read($data ?? $this->event(self::EXISTING_UID)));
+    }
+
+    private function emitCalendarObjectChangeOf(string $method, string $objectPath, bool $isNew, VCalendar $vCal): bool {
         $modified = false;
         list($calendarPath,) = \Sabre\Uri\split($objectPath);
 

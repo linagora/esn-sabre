@@ -3,6 +3,7 @@
 namespace ESN\CalDAV;
 
 use ESN\DAV\Sharing\Plugin as SharingPlugin;
+use ESN\Utils\RepairedNameIndex;
 use ESN\Utils\Utils;
 use Sabre\CalDAV\ICalendarObject;
 use Sabre\DAV\Exception\Forbidden;
@@ -86,6 +87,8 @@ class OrganizerValidationPlugin extends ServerPlugin {
     }
 
     private function validateCalendarOrganizer(VCalendar $calendar, $calendarPath): void {
+        // Sabre's name repair can turn "..ORGANIZER" into an ORGANIZER that select() misses.
+        RepairedNameIndex::refresh($calendar);
         $vevents = $calendar->select('VEVENT');
         if (empty($vevents) || ($organizerUri = $this->extractOrganizerUri($vevents)) === null) return;
 

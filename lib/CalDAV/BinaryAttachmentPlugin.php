@@ -3,6 +3,7 @@
 namespace ESN\CalDAV;
 
 use ESN\Utils\RepairedNameIndex;
+use ESN\Utils\ScriptLink;
 use ESN\Utils\TrustedUrlBase;
 use ESN\Utils\AuthTenant;
 use ESN\Utils\TenantType;
@@ -21,6 +22,9 @@ use Sabre\VObject\Component\VCalendar;
  *
  * Inline binaries can bloat calendar objects significantly; URI attachments
  * (ATTACH:https://...) are preserved unless a trusted URL base is configured.
+ * Whatever the mode and the trusted URL base, a URI attachment that runs a
+ * script or embeds a document when opened (javascript:, vbscript:, data:) is
+ * never stored nor sent to the attendees.
  *
  * Four modes are supported:
  *   - allow  : the data is stored as-is, binary attachments included.
@@ -110,10 +114,6 @@ class BinaryAttachmentPlugin extends ServerPlugin {
 
     // iTIP delivery bypasses calendarObjectChange, so it must apply the same policy explicitly.
     function filterCalendar(VCalendar $vCal): bool {
-        if ($this->mode === self::MODE_ALLOW && $this->trustedUrlBase === null) {
-            return false;
-        }
-
         // Sabre's name repair can turn "..ATTACH" into an ATTACH that remove() cannot find.
         RepairedNameIndex::refresh($vCal);
         $filtered = false;
@@ -139,8 +139,7 @@ class BinaryAttachmentPlugin extends ServerPlugin {
                     $this->rejectIfConfigured();
                     $toRemove[] = $child;
                 }
-            } elseif ($this->trustedUrlBase !== null && $child instanceof VObject\Property &&
-                strtoupper($child->name) === self::$ATTACH_PROPERTY && !$this->trustedUrlBase->accepts((string) $child)) {
+            } elseif ($this->isUnsafeUriAttachment($child)) {
                 $toRemove[] = $child;
             }
         }
@@ -149,6 +148,22 @@ class BinaryAttachmentPlugin extends ServerPlugin {
             $component->remove($property);
             $filtered = true;
         }
+    }
+
+    /**
+     * A URI attachment is unsafe when it runs a script once opened, or, when a
+     * trusted URL base is configured, when it points outside of it.
+     *
+     * @param mixed $child
+     */
+    private function isUnsafeUriAttachment($child): bool {
+        if (!($child instanceof VObject\Property) || strtoupper($child->name) !== self::$ATTACH_PROPERTY) {
+            return false;
+        }
+
+        $uri = (string) $child;
+        return ScriptLink::matches($uri)
+            || ($this->trustedUrlBase !== null && !$this->trustedUrlBase->accepts($uri));
     }
 
     /**

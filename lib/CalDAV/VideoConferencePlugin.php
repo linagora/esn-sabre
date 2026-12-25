@@ -3,6 +3,7 @@
 namespace ESN\CalDAV;
 
 use ESN\Utils\RepairedNameIndex;
+use ESN\Utils\ScriptLink;
 use ESN\Utils\TrustedUrlBase;
 use Sabre\DAV\Server;
 use Sabre\DAV\ServerPlugin;
@@ -20,7 +21,6 @@ use Sabre\VObject\Component\VCalendar;
 class VideoConferencePlugin extends ServerPlugin {
     private static string $VIDEOCONFERENCE_PROPERTY = 'X-OPENPAAS-VIDEOCONFERENCE';
     private static string $CONFERENCE_PROPERTY = 'CONFERENCE';
-    private static array $SCRIPT_SCHEMES = ['javascript', 'vbscript', 'data'];
     private ?TrustedUrlBase $trustedUrlBase;
 
     function __construct(?string $trustedUrlBase = null) {
@@ -91,7 +91,7 @@ class VideoConferencePlugin extends ServerPlugin {
         foreach ($vCal->select('VEVENT') as $event) {
             foreach ([self::$VIDEOCONFERENCE_PROPERTY, self::$CONFERENCE_PROPERTY] as $name) {
                 foreach ($event->select($name) as $link) {
-                    if (in_array(self::schemeOf((string) $link), self::$SCRIPT_SCHEMES, true)) {
+                    if (ScriptLink::matches((string) $link)) {
                         $event->remove($link);
                         $modified = true;
                     }
@@ -100,15 +100,5 @@ class VideoConferencePlugin extends ServerPlugin {
         }
 
         return $modified;
-    }
-
-    /**
-     * The scheme a browser resolves: it ignores leading and trailing C0 controls and spaces,
-     * and every tab and newline, so "  Java\tScript:" still runs a script.
-     */
-    private static function schemeOf(string $url): ?string {
-        $url = str_replace(["\t", "\n", "\r"], '', trim($url, "\x00..\x20"));
-
-        return preg_match('/^([a-z][a-z0-9+.-]*):/i', $url, $matches) ? strtolower($matches[1]) : null;
     }
 }

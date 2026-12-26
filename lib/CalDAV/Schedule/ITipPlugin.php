@@ -9,6 +9,7 @@ use \Sabre\VObject;
 use \Sabre\VObject\ITip\Message;
 use \Sabre\DAV;
 use \Sabre\DAV\Exception\BadRequest;
+use ESN\DAVACL\PrincipalBackend\BatchUserPrincipalLookup;
 use ESN\Utils\ComponentNamedProperties;
 use ESN\Utils\Utils;
 use ESN\DAV\Sharing\Plugin as SharingPlugin;
@@ -20,6 +21,12 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
     const SUPPORTED_METHODS = ['REQUEST', 'REPLY', 'CANCEL', 'COUNTER'];
 
     protected $server;
+    private $principalBackend;
+
+    function __construct($principalBackend = null)
+    {
+        $this->principalBackend = $principalBackend;
+    }
 
     function initialize(DAV\Server $server)
     {
@@ -74,7 +81,7 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
             throw new BadRequest('The UID of every component of ical must be the given uid');
         }
 
-        $message = new Message();
+        $message = new ReceivedMessage();
         $message->component = 'VEVENT';
         $message->uid = $payload->uid;
         $message->method = $issetdef('method', 'REQUEST');
@@ -121,6 +128,7 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
             // Keep video decoration for servers without the optional plugin.
             VideoConferenceDecorator::decorate($message->message);
         }
+        $this->filterEmailAlarms($message);
 
         if($message->method !== 'COUNTER'){
             $this->server->getPlugin('caldav-schedule')->scheduleLocalDelivery($message);
@@ -147,6 +155,55 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
         $this->server->httpResponse->setStatus($code);
         
         return false;
+    }
+
+    // The platform mails the ATTENDEEs of a stored EMAIL alarm from its own address: an outside organizer
+    // schedules none, one of the platform only reminds the recipient. The sender is client-controlled:
+    // posing as a user of the platform must not reach anyone but the recipient.
+    private function filterEmailAlarms(ReceivedMessage $message): void
+    {
+        EmailAlarms::dropMisnamedProperties($message->message);
+        if (!EmailAlarms::isIn($message->message)) {
+            return;
+        }
+
+        $message->emailAlarmUids = EmailAlarms::organizerUidsIn($message->message);
+        if ($this->isPlatformAddress($message->sender)) {
+            EmailAlarms::keepForRecipient($message->message, $this->alarmAddressesOfRecipient($message));
+            EmailAlarms::giveToOrganizer($message->message);
+        } else {
+            EmailAlarms::removeFrom($message->message);
+        }
+    }
+
+    // The recipient, and the other addresses of the alarms resolving to the same user: they may be invited under an alias.
+    private function alarmAddressesOfRecipient(Message $message): array
+    {
+        $principal = $this->normalizePrincipalUri(Utils::getPrincipalByUri($message->recipient, $this->server));
+        if (!$principal || !$this->principalBackend instanceof BatchUserPrincipalLookup) {
+            return [$message->recipient];
+        }
+
+        $addresses = array_filter(EmailAlarms::addressesIn($message->message), fn($address) => stripos($address, 'mailto:') === 0);
+        $emails = array_map(fn($address) => substr($address, 7), array_values($addresses));
+        $aliases = [];
+        $this->principalBackend->withUserPrincipalsResolved($emails, function () use ($emails, $principal, &$aliases) {
+            $aliases = array_filter($emails, fn($email) =>
+                $this->normalizePrincipalUri($this->principalBackend->findByUri('mailto:' . $email, 'principals/users')) === $principal);
+        });
+
+        return array_merge([$message->recipient], array_map(fn($email) => 'mailto:' . $email, array_values($aliases)));
+    }
+
+    // Principals are looked up in the domain of the authenticated user, tenants in every domain of the platform.
+    private function isPlatformAddress(string $address): bool
+    {
+        if (Utils::getPrincipalByUri($address, $this->server)) {
+            return true;
+        }
+
+        $email = stripos($address, 'mailto:') === 0 ? substr($address, 7) : $address;
+        return $this->principalBackend && $this->principalBackend->getAuthTenantByEmail($email) !== null;
     }
 
     // Every field is client-controlled: the ical is a mail attachment relayed verbatim.

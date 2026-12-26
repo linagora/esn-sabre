@@ -24,7 +24,9 @@ The complete behavior described in this document is guarded by:
 SABRE_EMAIL_VALARM_RECIPIENT_SCHEDULING=true
 ```
 
-When the flag is enabled, esn-sabre MUST apply all rules in this document.
+When the flag is enabled, esn-sabre MUST apply all rules in this document. The
+rules of [Received iTIP messages](#received-itip-messages) are a protection:
+they apply whatever the flag.
 
 ## Concepts
 
@@ -78,11 +80,12 @@ TRIGGER:-PT10M
 END:VALARM
 ```
 
-Alice's copy contains only Alice as alarm recipient:
+Alice's copy contains only Alice as alarm recipient (its UID is the one derived
+from the source when delivered through `/itip`, see [Received iTIP messages](#received-itip-messages)):
 
 ```ics
 BEGIN:VALARM
-UID:alarm-11111111-1111-4111-8111-111111111111
+UID:alarm-organizer-9816851b6f09ee4f1433cc56eee7fbea59e65584
 ACTION:EMAIL
 DESCRIPTION:This is an event reminder
 SUMMARY:Alarm notification
@@ -93,6 +96,30 @@ END:VALARM
 
 Cedric's copy contains the same alarm with only
 `ATTENDEE:mailto:cedric@example.org`. Bob's source keeps all three recipients.
+
+## Received iTIP messages
+
+The alarm service mails the `ATTENDEE` of a stored `ACTION:EMAIL` `VALARM` from
+the platform's own address. An iTIP message handed to `POST /itip` or to the
+`ITIP` verb may come from anyone, so before delivering it esn-sabre MUST:
+
+- remove every `ACTION:EMAIL` `VALARM` when the sender is not a user of the
+  platform: an outside organizer schedules no mail here;
+- otherwise apply the [recipient projection](#recipient-projection) again:
+  every alarm `ATTENDEE` except the recipient of the message is removed, and so
+  are the alarms left without any. The sender is only what the caller claims,
+  hence the projection is never taken for granted. An alarm naming an alias of
+  the recipient is one naming the recipient.
+
+Alarm properties whose name is invalid, such as `..ATTENDEE`, are dropped first:
+a later `PUT` would repair them into the real ones.
+
+The UID of every alarm kept MUST start with `alarm-organizer-`. Any other
+received UID is replaced with one derived from it, so that the alarm keeps its
+identity across updates and never passes for a personal alarm.
+
+Other alarms, such as `ACTION:DISPLAY`, only reach the calendar owner and are
+left as they are.
 
 ## Multiple alarms
 
@@ -202,7 +229,9 @@ When `SABRE_EMAIL_VALARM_RECIPIENT_SCHEDULING` is enabled, esn-sabre MUST
 generate a UID for every `VALARM` missing one before persisting and scheduling
 the event. Generated email alarm UIDs MUST use `alarm-organizer-{uuid}` for
 organizer alarms and `alarm-personal-{uuid}` for attendee-local alarms. If the
-client already provides a UID, esn-sabre MUST preserve it. Clients MAY omit the
+client already provides a UID, esn-sabre MUST preserve it, except in the
+attendee copies written from [received iTIP messages](#received-itip-messages).
+Clients MAY omit the
 UID, but SHOULD preserve the server-generated value returned by subsequent
 event reads for later full-resource writes.
 
@@ -214,8 +243,9 @@ email alarms, its prefix also expresses ownership:
 
 When applying an organizer `REQUEST`, an attendee copy MUST discard old email
 alarms whose UID starts with `alarm-organizer-`, or the same UID as an incoming
-organizer alarm, before adding the latest projection. Remaining alarms are
-preserved.
+organizer alarm, before adding the latest projection. An old alarm still stored
+under the UID the organizer wrote counts as the same alarm, unless that UID
+starts with `alarm-personal-`. Remaining alarms are preserved.
 
 The alarms of the latest projection that do not fit in
 `SABRE_MAX_ALARMS_PER_EVENT` with the remaining ones are left out, in the order

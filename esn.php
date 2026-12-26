@@ -303,7 +303,7 @@ if ($publisher) {
     $server->addPlugin(new ESN\CalDAV\Schedule\AMQPSchedulePlugin($publisher, $principalBackend));
 }
 
-$server->addPlugin(new ESN\CalDAV\Schedule\ITipPlugin());
+$server->addPlugin(new ESN\CalDAV\Schedule\ITipPlugin($principalBackend));
 
 $server->addPlugin(new ESN\CalDAV\ParticipationPlugin());
 

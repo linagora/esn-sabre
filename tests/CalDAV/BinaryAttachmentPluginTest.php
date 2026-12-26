@@ -116,6 +116,8 @@ ICS;
             'ATTACH;VALUE=URI:VBScript:msgbox(1)',
             'ATTACH;FMTTYPE=text/html:data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==',
             "ATTACH: java\tscript:alert(1)",
+            'ATTACH;ENCODING=BASE64:javascript:alert(1)',
+            'ATTACH;ENCODING=BASE64;VALUE=URI:data:text/html,<script>alert(1)</script>',
         ];
         $modes = [BinaryAttachmentPlugin::MODE_ALLOW, BinaryAttachmentPlugin::MODE_FILTER, BinaryAttachmentPlugin::MODE_REJECT];
 
@@ -148,10 +150,18 @@ ICS;
         $this->assertSame('https://example.com/files/agenda.pdf', (string) reset($attachments));
     }
 
-    function testItipFilterRemovesScriptUriAttachmentWithoutTrustedBase() {
+    static function scriptAttachmentsForItip() {
+        return [
+            ['ATTACH:javascript:alert(1)'],
+            ['ATTACH;ENCODING=BASE64:javascript:alert(1)'],
+        ];
+    }
+
+    #[DataProvider('scriptAttachmentsForItip')]
+    function testItipFilterRemovesScriptUriAttachmentWithoutTrustedBase(string $attachment) {
         $vcal = VObject\Reader::read(str_replace(
             'https://example.com/files/agenda.pdf',
-            "https://example.com/files/agenda.pdf\nATTACH:javascript:alert(1)",
+            "https://example.com/files/agenda.pdf\n" . $attachment,
             $this->calendarWithBinaryAttach()
         ));
 

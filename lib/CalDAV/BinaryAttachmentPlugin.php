@@ -134,13 +134,13 @@ class BinaryAttachmentPlugin extends ServerPlugin {
         foreach ($component->children() as $child) {
             if ($child instanceof VObject\Component) {
                 $this->applyPolicy($child, $filtered);
+            } elseif ($this->isUnsafeUriAttachment($child)) {
+                $toRemove[] = $child;
             } elseif ($this->isBinaryAttachment($child)) {
                 if ($this->mode !== self::MODE_ALLOW) {
                     $this->rejectIfConfigured();
                     $toRemove[] = $child;
                 }
-            } elseif ($this->isUnsafeUriAttachment($child)) {
-                $toRemove[] = $child;
             }
         }
 
@@ -154,10 +154,15 @@ class BinaryAttachmentPlugin extends ServerPlugin {
      * A URI attachment is unsafe when it runs a script once opened, or, when a
      * trusted URL base is configured, when it points outside of it.
      *
+     * Only a VALUE=BINARY property holds an inline payload: Sabre keeps an
+     * ATTACH carrying ENCODING=BASE64 alone as a URI, so it is checked as such
+     * before the binary policy, which would otherwise let it through in allow mode.
+     *
      * @param mixed $child
      */
     private function isUnsafeUriAttachment($child): bool {
-        if (!($child instanceof VObject\Property) || strtoupper($child->name) !== self::$ATTACH_PROPERTY) {
+        if (!($child instanceof VObject\Property) || strtoupper($child->name) !== self::$ATTACH_PROPERTY
+            || $child instanceof VObject\Property\Binary) {
             return false;
         }
 

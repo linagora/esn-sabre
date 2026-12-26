@@ -48,6 +48,8 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
     private const PUBLIC_AGENDA_METADATA_PROPERTIES = ['X-PUBLICLY-CREATED', 'X-PUBLICLY-CREATOR', 'X-PUBLICLY-DELETED', 'X-PUBLICLY-CANCELLED-BY', 'X-OPENPAAS-BOOKING-LINK'];
     private const ENFORCE_RFC_6638_ENV = 'SABRE_ENFORCE_RFC_6638';
     private const EMAIL_VALARM_RECIPIENT_SCHEDULING_ENV = 'SABRE_EMAIL_VALARM_RECIPIENT_SCHEDULING';
+    // The methods only the organizer of the stored copy may send
+    private const ORGANIZER_METHODS = ['REQUEST', 'CANCEL'];
 
     private $logger;
     private $principalBackend;
@@ -136,7 +138,7 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         $oldICalendarData = $loaded['calendarData'];
         $currentObject = $loaded['calendarObject'];
 
-        if (!$this->authorizeOrganizerHandover($iTipMessage, $currentObject)) {
+        if (!$this->authorizeOrganizerMessage($iTipMessage, $currentObject)) {
             $this->refuseUnauthorizedOrganizerChange($iTipMessage);
             return;
         }
@@ -282,7 +284,7 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
     }
 
     private function refuseUnauthorizedOrganizerChange(ITip\Message $iTipMessage): void {
-        $this->logger->warning('iTip REQUEST from a sender who does not organize the stored event was refused', [
+        $this->logger->warning('iTip ' . $iTipMessage->method . ' from a sender who does not organize the stored event was refused', [
             'recipient' => $iTipMessage->recipient,
             'sender' => $iTipMessage->sender,
             'uid' => $iTipMessage->uid
@@ -292,18 +294,16 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
     }
 
     /**
-     * Whether a REQUEST may rewrite the recipient's copy, and if it takes the event over from
-     * another organizer, authorizes that handover to the broker.
+     * Whether an organizer message (REQUEST or CANCEL) may change the recipient's copy.
      *
-     * The broker refuses a REQUEST onto a copy that its sender does not organize: the message
-     * cannot prove an organizer change, its sender writes every property of it, the ATTENDEE
-     * list included. The handover is therefore authorized here from who the sender is, see
-     * isTeamCalendarOrganizerHandover(), and handed to the broker through
-     * ITip\Message::$authorizedFormerOrganizers.
+     * The stored copy is found by UID alone: anyone knowing the UID of an event could
+     * otherwise rewrite or cancel another user's copy of it. Only the sender organizing the
+     * stored copy may change it; a REQUEST may in addition take a Team Calendar event over,
+     * see authorizeOrganizerHandover(). A CANCEL never hands an event over.
      */
-    private function authorizeOrganizerHandover(ITip\Message $iTipMessage, ?VCalendar $currentObject): bool {
+    private function authorizeOrganizerMessage(ITip\Message $iTipMessage, ?VCalendar $currentObject): bool {
         $iTipMessage->authorizedFormerOrganizers = [];
-        if ($iTipMessage->method !== 'REQUEST' || $currentObject === null) {
+        if (!in_array($iTipMessage->method, self::ORGANIZER_METHODS, true) || $currentObject === null) {
             return true;
         }
 
@@ -311,6 +311,18 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         if (!$formerOrganizers) {
             return true;
         }
+
+        return $iTipMessage->method === 'REQUEST' && $this->authorizeOrganizerHandover($iTipMessage, $formerOrganizers);
+    }
+
+    /**
+     * The broker refuses a REQUEST onto a copy that its sender does not organize: the message
+     * cannot prove an organizer change, its sender writes every property of it, the ATTENDEE
+     * list included. The handover is therefore authorized here from who the sender is, see
+     * isTeamCalendarOrganizerHandover(), and handed to the broker through
+     * ITip\Message::$authorizedFormerOrganizers.
+     */
+    private function authorizeOrganizerHandover(ITip\Message $iTipMessage, array $formerOrganizers): bool {
         if (!$this->isTeamCalendarOrganizerHandover($iTipMessage, $formerOrganizers)) {
             return false;
         }

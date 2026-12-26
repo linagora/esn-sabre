@@ -599,6 +599,51 @@ END:VCALENDAR
         $this->assertCount(0, $this->inbox->getChildren());
     }
 
+    /**
+     * #1035: mallory knows the UID of bob's event, creates one with it that lists bob as attendee,
+     * then deletes it: the CANCEL sent to bob must not cancel bob's own copy.
+     */
+    function testShouldRefuseITipCancelFromASenderWhoDoesNotOrganizeTheStoredCopy() {
+        $storedCopy = $this->initializePluginWithStoredCopy($this->newCalendarObjectOrganizedByBob());
+        $message = $this->newMessage('CANCEL', 'mailto:mallory@example.org',
+            $this->newCancelledCalendarObject('mailto:mallory@example.org'));
+
+        $this->plugin->scheduleLocalDelivery($message);
+
+        $this->assertSame('5.0;iTip message was not processed by the server: the sender is not the organizer of the stored event',
+            $message->scheduleStatus);
+        $this->assertSame(0, $storedCopy->putCount);
+        $this->assertCount(0, $this->inbox->getChildren());
+    }
+
+    /**
+     * A Team Calendar handover is only ever authorized for a REQUEST.
+     */
+    function testShouldRefuseITipCancelFromATeamCalendarMemberWhoDoesNotOrganizeTheStoredCopy() {
+        $carolsCopy = $this->initializePluginWithCarolsCopyAndSenderTeamCalendar(false);
+        $message = $this->newMessageToCarol('mailto:mallory@example.org',
+            $this->newCancelledCalendarObject('mailto:mallory@example.org'));
+        $message->method = 'CANCEL';
+
+        $this->plugin->scheduleLocalDelivery($message);
+
+        $this->assertStringStartsWith('5.', $message->scheduleStatus);
+        $this->assertSame(0, $carolsCopy->putCount);
+        $this->assertCount(0, $this->inbox->getChildren());
+    }
+
+    function testShouldDeliverITipCancelFromTheOrganizerOfTheStoredCopy() {
+        $storedCopy = $this->initializePluginWithStoredCopy($this->newCalendarObjectOrganizedByBob());
+        $message = $this->newMessage('CANCEL', 'mailto:bob@example.org',
+            $this->newCancelledCalendarObject('mailto:bob@example.org'));
+
+        $this->plugin->scheduleLocalDelivery($message);
+
+        $this->assertSame('1.2;Message delivered locally', $message->scheduleStatus);
+        $this->assertSame(1, $storedCopy->putCount);
+        $this->assertSame('CANCELLED', (string) Reader::read($storedCopy->putData)->VEVENT->STATUS);
+    }
+
     function testShouldRefuseOrganizerHandoverFromTeamCalendarTheFormerOrganizerIsNotMemberOf() {
         $storedCopy = $this->initializePluginWithStoredCopyAndSenderTeamCalendar('mailto:mallory@example.org',
             ['principals/users/mallory']);
@@ -2301,6 +2346,24 @@ DTSTART:20351005T090000Z
 DTEND:20351005T100000Z
 SEQUENCE:1
 SUMMARY:Moved - join https://evil.example.org
+ORGANIZER:$organizer
+ATTENDEE:mailto:bob@example.org
+END:VEVENT
+END:VCALENDAR
+";
+    }
+
+    private function newCancelledCalendarObject(string $organizer): string {
+        return "BEGIN:VCALENDAR
+VERSION:2.0
+METHOD:CANCEL
+BEGIN:VEVENT
+UID:daily-2
+DTSTAMP:20260202T080000Z
+DTSTART:20351005T090000Z
+DTEND:20351005T100000Z
+SEQUENCE:1
+STATUS:CANCELLED
 ORGANIZER:$organizer
 ATTENDEE:mailto:bob@example.org
 END:VEVENT

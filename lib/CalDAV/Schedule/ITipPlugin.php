@@ -87,7 +87,9 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
         $message->method = $issetdef('method', 'REQUEST');
         $message->sequence = (int) $issetdef('sequence', 0);
         $message->message = $calendar;
-        $message->sender = $this->resolveSenderFromItipMessage($message, $issetdef('replyTo', $payload->sender));
+        // Never the replyTo of the payload: it is the Reply-To header of the mail, which nothing
+        // authenticates, while the mail layer aligns the sender with the ical.
+        $message->sender = $this->resolveSenderFromItipMessage($message, $payload->sender);
         $message->recipient = 'mailto:' . $payload->recipient;
 
         if ($message->method === 'COUNTER') {
@@ -215,9 +217,6 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
 
         foreach (['uid', 'sender', 'recipient', 'ical'] as $key) {
             $this->assertNonEmptyString($payload, $key);
-        }
-        if (isset($payload->replyTo)) {
-            $this->assertNonEmptyString($payload, 'replyTo');
         }
         if (isset($payload->method) && !in_array($payload->method, self::SUPPORTED_METHODS, true)) {
             throw new BadRequest('method must be one of ' . implode(', ', self::SUPPORTED_METHODS));

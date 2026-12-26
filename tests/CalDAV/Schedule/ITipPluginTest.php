@@ -187,11 +187,28 @@ END:VCALENDAR'
         $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'sequence must be an integer');
     }
 
-    function testITipShouldReturn400IfReplyToIsNotAString()
+    #[\PHPUnit\Framework\Attributes\TestWith(['REPLY'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['REQUEST'])]
+    function testITipShouldNotTakeTheReplyToAsTheSender(string $method)
     {
-        $this->iTipRequestData['replyTo'] = 42;
+        $this->iTipRequestData['method'] = $method;
+        $this->iTipRequestData['sender'] = 'x@linagora.com';
+        $this->iTipRequestData['replyTo'] = 'a@linagora.com';
 
-        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'replyTo must be a non-empty string');
+        $this->iTipPlugin->iTip($this->makeRequest($this->iTipRequestData));
+
+        $this->assertEquals(204, $this->server->httpResponse->getStatus());
+        $this->assertSame('mailto:x@linagora.com', $this->calDavPlugin->deliveredMessage->sender);
+    }
+
+    function testITipCounterShouldReturn403WhenOnlyTheReplyToIsTheAuthenticatedUser()
+    {
+        $this->iTipRequestData['method'] = 'COUNTER';
+        $this->iTipRequestData['replyTo'] = 'b@linagora.com';
+
+        $this->iTipPlugin->iTip($this->makeRequest($this->iTipRequestData));
+
+        $this->assertEquals(403, $this->server->httpResponse->getStatus());
     }
 
     function testITipShouldReturn400IfMethodIsNotAScalar()

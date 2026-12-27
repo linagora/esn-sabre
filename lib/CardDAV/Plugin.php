@@ -781,7 +781,7 @@ class Plugin extends \ESN\JSON\BasePlugin {
             $vobj = VObject\Reader::read($card->get());
             $cardItem = [
                 '_links' => [
-                  'self' => [ 'href' =>  $baseUri . $nodePath . '/' . $card->getName() ]
+                  'self' => [ 'href' =>  $baseUri . \Sabre\HTTP\encodePath($nodePath . '/' . $card->getName()) ]
                 ],
                 'etag' => $card->getETag(),
                 'data' => $vobj->jsonSerialize()
@@ -975,7 +975,7 @@ class Plugin extends \ESN\JSON\BasePlugin {
         foreach ($page['items'] as $item) {
             $items[] = [
                 '_links' => [
-                    'self' => [ 'href' => $baseUri . $item['path'] ]
+                    'self' => [ 'href' => $baseUri . \Sabre\HTTP\encodePath($item['path']) ]
                 ],
                 'etag' => $item['etag'],
                 'data' => $this->serializeContactWithSortedEmails($item['carddata'])

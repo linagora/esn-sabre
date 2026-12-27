@@ -276,6 +276,30 @@ END:VCALENDAR
         $this->assertCount(2, $jsonResponse->_embedded->{'dav:item'});
     }
 
+    function testListedHrefsAreEncoded() {
+        $ical = str_replace('UID:event1', 'UID:odd', $this->caldavBackend->getCalendarObject($this->cal['id'], 'event1.ics')['calendardata']);
+        foreach (['?', '#', 'a b@c%2F.ics'] as $name) {
+            $this->caldavBackend->createCalendarObject($this->cal['id'], $name, $ical);
+        }
+        $odd = ['/calendars/54b64eadf6d7d8e41d263e0f/calendar1/%23', '/calendars/54b64eadf6d7d8e41d263e0f/calendar1/%3f',
+            '/calendars/54b64eadf6d7d8e41d263e0f/calendar1/a%20b@c%252F.ics'];
+
+        foreach ([$this->timeRangeDataBothEvents, ['sync-token' => '']] as $report) {
+            $request = \Sabre\HTTP\Sapi::createFromServerArray([
+                'REQUEST_METHOD'    => 'REPORT',
+                'HTTP_CONTENT_TYPE' => 'application/json',
+                'HTTP_ACCEPT'       => 'application/json',
+                'REQUEST_URI'       => '/calendars/54b64eadf6d7d8e41d263e0f/calendar1.json',
+            ]);
+            $request->setBody(json_encode($report));
+            $items = json_decode($this->request($request)->getBodyAsString(), true)['_embedded']['dav:item'];
+            $hrefs = array_map(fn($item) => $item['_links']['self']['href'], $items);
+
+            $this->assertContains('/calendars/54b64eadf6d7d8e41d263e0f/calendar1/event1.ics', $hrefs);
+            $this->assertEqualsCanonicalizing($odd, array_values(array_filter($hrefs, fn($href) => !preg_match('~/[\w-]+\.ics$~', $href))));
+        }
+    }
+
     function testTimeRangeQueryShouldReturnMultistatusResponse() {
         $request = \Sabre\HTTP\Sapi::createFromServerArray(array(
             'REQUEST_METHOD'    => 'REPORT',

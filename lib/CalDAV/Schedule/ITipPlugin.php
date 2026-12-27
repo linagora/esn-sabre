@@ -11,6 +11,7 @@ use \Sabre\DAV;
 use \Sabre\DAV\Exception\BadRequest;
 use ESN\DAVACL\PrincipalBackend\BatchUserPrincipalLookup;
 use ESN\Utils\ComponentNamedProperties;
+use ESN\Utils\SingleDocument;
 use ESN\Utils\Utils;
 use ESN\DAV\Sharing\Plugin as SharingPlugin;
 
@@ -245,6 +246,8 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
         if (!$document instanceof VObject\Component\VCalendar) {
             throw new BadRequest('ical must be a valid iCalendar object');
         }
+        // The mail layer checks its sender against the last calendar it holds.
+        SingleDocument::assertIn($ical, 'VCALENDAR');
 
         // Local delivery bypasses calendarObjectChange, where PUT drops these properties.
         ComponentNamedProperties::removeFrom($document);

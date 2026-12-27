@@ -30,6 +30,13 @@ class ConditionalPutTest extends \ESN\DAV\ServerMock {
         $this->assertEquals('Edit me v3', $this->storedSummary());
     }
 
+    function testPutOfTwoCalendarsIsRejected() {
+        $response = $this->put($this->icsWithSummary('Visible') . "\r\n" . $this->icsWithSummary('Hidden'), 'text/calendar', []);
+
+        $this->assertEquals(400, $response->getStatus());
+        $this->assertEquals('Monday 0h', $this->storedSummary());
+    }
+
     function testPutWithStaleIfMatchIsRejected() {
         $staleETag = $this->currentETag();
         $this->put($this->icsWithSummary('Edit me v3'), 'text/calendar', ['HTTP_IF_MATCH' => $staleETag]);

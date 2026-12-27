@@ -239,6 +239,13 @@ class AddressBooksPerUserLimitTest extends \ESN\DAV\ServerMock {
         ]), 'application/json');
     }
 
+    function testPutOfTwoCardsIsRejected() {
+        $card = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:new\r\nFN:New\r\nEND:VCARD\r\n";
+
+        $this->assertSame(400, $this->send('PUT', '/book1/two.vcf', $card . $card, 'text/vcard')->getStatus());
+        $this->assertSame(404, $this->send('GET', '/book1/two.vcf')->getStatus());
+    }
+
     private function send(string $method, string $path, ?string $body = null, string $contentType = 'application/xml') {
         $request = \Sabre\HTTP\Sapi::createFromServerArray([
             'REQUEST_METHOD' => $method,

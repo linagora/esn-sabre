@@ -3,10 +3,12 @@
 namespace ESN\CardDAV;
 
 use ESN\DAV\MultiGetMissingHrefs;
+use ESN\Utils\SingleDocument;
 
 /**
  * Sabre's CardDAV plugin, with an addressbook-multiget that answers 404 for an
- * href naming no card (RFC 6352 section 8.7), see {@see MultiGetMissingHrefs}.
+ * href naming no card (RFC 6352 section 8.7), see {@see MultiGetMissingHrefs},
+ * and refusing a card followed by something else, see {@see SingleDocument}.
  */
 class CardDAVPlugin extends \Sabre\CardDAV\Plugin {
 
@@ -18,6 +20,16 @@ class CardDAVPlugin extends \Sabre\CardDAV\Plugin {
         }
 
         return parent::propFindEarly($propFind, $node);
+    }
+
+    #[\Override]
+    protected function validateVCard(&$data, &$modified) {
+        if (is_resource($data)) {
+            $data = stream_get_contents($data);
+        }
+        SingleDocument::assertIn($data, 'VCARD');
+
+        parent::validateVCard($data, $modified);
     }
 
     /**

@@ -156,12 +156,18 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
         if($tenant)
             return $tenant;
 
-        error_log("User not found for email: $impersonationResult");
+        error_log('User not found for email: ' . LdapDirectory::quoted($impersonationResult));
         throw new AuthException("User not found");
     }
 
     protected function validateUserPass($username, $password): AuthTenant {
         $user = trim($username);
+        // The credentials are base64-encoded: unlike the header, they can hold line breaks.
+        if (preg_match('/[\x00-\x1F\x7F]/', $user)) {
+            error_log('Bad credentials: control character in the login');
+            throw new AuthException('Bad credentials');
+        }
+
         if ($this->impersonationEnabled()) {
             $impersonationResult = $this->attemptAdminImpersonation($user, $password);
             if ($impersonationResult !== null)
@@ -176,7 +182,7 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
         # part (`r&d@example.com`, RFC 5322) is a plain address.
         $at = strpos($user, '@');
         if (($at !== false && strpos($user, '&', $at) !== false) || $this->hasAdminImpersonationPrefix($user)) {
-            error_log("Bad credentials for '$user': '&' is reserved to admin impersonation");
+            error_log('Bad credentials for ' . LdapDirectory::quoted($user) . ": '&' is reserved to admin impersonation");
             throw new AuthException("Bad credentials");
         }
 
@@ -186,7 +192,7 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
         }
 
         $entries = $this->authenticateLdapUser($user, $password);
-        $mail = $this->directory->mailOf($entries, $username, $user);
+        $mail = $this->directory->mailOf($entries, trim($username), $user);
 
         return $this->getAuthTenantByEmail($mail);
     }
@@ -198,7 +204,7 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
         # A simple bind with an empty password is an unauthenticated bind
         # (RFC 4513 5.1.2) that many directories accept: never send it.
         if ((string) $password === '') {
-            error_log("Bad credentials for '$user': empty password");
+            error_log('Bad credentials for ' . LdapDirectory::quoted($user) . ': empty password');
             throw new AuthException("Bad credentials");
         }
 
@@ -221,10 +227,10 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
                 $code = ldap_errno($ldapCon);
                 $msg  = ldap_error($ldapCon);
                 if ($this->directory->isUnavailableError($code)) {
-                    error_log("LDAP unavailable while binding '$user': [$code] '$msg'");
+                    error_log('LDAP unavailable while binding ' . LdapDirectory::quoted($user) . ": [$code] '$msg'");
                     throw new LdapUnavailableException('LDAP server unavailable');
                 }
-                error_log("Bad credentials for '$user'. LDAP bind failed: [$code] '$msg'");
+                error_log('Bad credentials for ' . LdapDirectory::quoted($user) . ". LDAP bind failed: [$code] '$msg'");
                 throw new AuthException("Bad credentials");
             }
 
@@ -250,7 +256,7 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
             $tenant = $this->autoProvisionUser($mail);
         }
         if (!$tenant) {
-            error_log("User not found for email: $mail");
+            error_log('User not found for email: ' . LdapDirectory::quoted($mail));
             throw new  AuthException("User not found");
         }
         return $tenant;
@@ -274,7 +280,7 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
 
         $entry = $this->findLdapEntryByEmail($email);
         if ($entry === null) {
-            error_log("autoProvisionUser: no LDAP entry for '$email', skipping auto-provision");
+            error_log('autoProvisionUser: no LDAP entry for ' . LdapDirectory::quoted($email) . ", skipping auto-provision");
             return null;
         }
 

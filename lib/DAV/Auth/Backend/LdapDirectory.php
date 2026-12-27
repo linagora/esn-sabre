@@ -74,7 +74,7 @@ class LdapDirectory {
         if ($entries === false) {
             $code = ldap_errno($ldapCon);
             $msg  = ldap_error($ldapCon);
-            error_log("LDAP search '$filter' failed: [$code] '$msg'");
+            error_log('LDAP search ' . self::quoted($filter) . " failed: [$code] '$msg'");
             throw new LdapUnavailableException('LDAP server unavailable');
         }
 
@@ -105,11 +105,11 @@ class LdapDirectory {
 
     private function firstEntry($entries, $username, $user) {
         if ($entries['count'] == 0) {
-            error_log("Unable to find $username which is valid for auth!");
+            error_log('Unable to find ' . self::quoted($username) . ' which is valid for auth!');
             throw new  AuthException("Unable to find $username which is valid for auth");
         }
         if ($entries['count'] > 1) {
-            error_log("More than one entry for $user");
+            error_log('More than one entry for ' . self::quoted($user));
         }
 
         return $entries[0];
@@ -117,14 +117,21 @@ class LdapDirectory {
 
     private function validMail($mail, $user): string {
         if (empty($mail) || !is_string($mail)) {
-            error_log("$user has no mail attribute");
+            error_log(self::quoted($user) . ' has no mail attribute');
             throw new  AuthException("$user has no mail attribute");
         }
         if (!filter_var($mail, FILTER_VALIDATE_EMAIL)) {
-            error_log("validateUserPass: $user has incorrect mail attribute $mail");
+            error_log('validateUserPass: ' . self::quoted($user) . ' has incorrect mail attribute ' . self::quoted($mail));
             throw new  AuthException("$user has incorrect mail attribute");
         }
 
         return $mail;
+    }
+
+    /**
+     * A value of the request or of the directory, on one line of the log whatever it holds.
+     */
+    static function quoted($value): string {
+        return json_encode((string) $value, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 }

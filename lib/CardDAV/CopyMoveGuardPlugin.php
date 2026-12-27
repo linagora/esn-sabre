@@ -2,6 +2,7 @@
 
 namespace ESN\CardDAV;
 
+use ESN\Utils\SingleDocument;
 use Sabre\CardDAV\IAddressBook;
 use Sabre\DAV\Exception\Forbidden;
 use Sabre\DAV\IFile;
@@ -84,8 +85,10 @@ class CopyMoveGuardPlugin extends ServerPlugin {
             throw new Forbidden('Only cards can be copied or moved into an address book');
         }
 
-        $data = $source->get();
-        $modified = false;
+        // A card stored before SingleDocument was checked on write: its owner keeps the card they see.
+        $stored = $source->get();
+        $data = SingleDocument::first($stored, 'VCARD');
+        $modified = $data !== $stored;
         if (!$this->server->emit('beforeCreateFile', [$destinationPath, &$data, $destinationParent, &$modified])) {
             return false;
         }

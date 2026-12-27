@@ -72,6 +72,15 @@ class CopyMoveGuardPluginTest extends PluginTestBase {
         $this->assertNotFalse($this->carddavBackend->getCard($domainMembersId, 'copied.vcf'));
     }
 
+    function testMovingACardStoredWithAnotherOneKeepsTheFirst() {
+        $this->carddavBackend->createCard($this->user1Book1Id, 'two.vcf', self::VALID_CARD . self::PHOTO_CARD);
+
+        $response = $this->copyOrMove('MOVE', $this->book1CardPath('two.vcf'), '/addressbooks/' . $this->userTestId1 . '/book2/two.vcf');
+
+        $this->assertEquals(201, $response->status);
+        $this->assertSame(self::VALID_CARD, $this->carddavBackend->getCard($this->user1Book2Id, 'two.vcf')['carddata']);
+    }
+
     function testCopyValidCardBetweenAddressBooksShouldSucceed() {
         $response = $this->copyOrMove('COPY', $this->book1CardPath('valid.vcf'), $this->book2CardPath('copied.vcf'));
 

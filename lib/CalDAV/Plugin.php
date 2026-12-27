@@ -7,6 +7,7 @@ use ESN\CalDAV\Validation\CalendarObjectValidator;
 use ESN\DAV\Sharing\Plugin as SPlugin;
 use ESN\DAV\VObjectCachePlugin;
 use ESN\Utils\ComponentNamedProperties;
+use ESN\Utils\SingleDocument;
 use ESN\Utils\Utils;
 use Sabre\CalDAV\ICalendar;
 use Sabre\DAV\Exception\BadRequest;
@@ -227,6 +228,11 @@ class Plugin extends \Sabre\CalDAV\Plugin {
 
     protected function validateICalendar(&$data, $path, &$modified, RequestInterface $request, ResponseInterface $response, $isNew) {
         $this->writtenObject = null;
+
+        if (is_resource($data)) {
+            $data = stream_get_contents($data);
+        }
+        SingleDocument::assertIn($data, 'VCALENDAR');
 
         try {
             parent::validateICalendar($data, $path, $modified, $request, $response, $isNew);

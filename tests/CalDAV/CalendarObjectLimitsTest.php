@@ -269,6 +269,16 @@ class CalendarObjectLimitsTest extends \ESN\DAV\ServerMock {
         $this->assertStringContainsString('SUMMARY:Moved', $this->stored());
     }
 
+    function testAnInvitationHoldingAnotherCalendarIsRefused() {
+        $response = $this->send('ITIP', json_encode([
+            'method' => 'REQUEST', 'uid' => 'limited', 'sequence' => 1, 'sender' => self::OTHER, 'recipient' => self::ME,
+            'ical' => $this->eventOf(self::OTHER, []) . $this->eventOf(self::OTHER, [], 'Hidden')
+        ]), 'application/json', self::HOME . 'calendar1');
+
+        $this->assertSame(400, $response->getStatus());
+        $this->assertNull($this->stored());
+    }
+
     private function assertDelivered(string $method, string $ical): void {
         $this->assertSame('1.2;Message delivered locally', $this->deliver($method, $ical));
     }

@@ -70,6 +70,13 @@ class ExportedTimezones {
     private $components = [];
 
     /**
+     * An empty calendar to read a definition alone in, see zoneAlone().
+     *
+     * @var VObject\Component\VCalendar|null
+     */
+    private $scratch;
+
+    /**
      * The first year and the year after the last of the transitions a
      * generated definition is built from.
      */
@@ -146,7 +153,7 @@ class ExportedTimezones {
      */
     private function export(VObject\Component $vtimezone, $tzid, $resolvedName) {
         $exportedTzid = $this->uniqueTzid($tzid);
-        [$timezone, $exportedZone] = self::exportedCopy($vtimezone, $exportedTzid, $resolvedName);
+        [$timezone, $exportedZone] = $this->exportedCopy($vtimezone, $exportedTzid, $resolvedName);
 
         $this->components[] = $timezone;
         $this->exportedZones[$exportedTzid] = $exportedZone;
@@ -167,19 +174,19 @@ class ExportedTimezones {
      * @param string|null $resolvedName The zone its object reads it in
      * @return array [VTIMEZONE, name of the zone it resolves to on its own]
      */
-    private static function exportedCopy(VObject\Component $vtimezone, $exportedTzid, $resolvedName) {
+    private function exportedCopy(VObject\Component $vtimezone, $exportedTzid, $resolvedName) {
         $timezone = clone $vtimezone;
         if ($exportedTzid !== (string) $vtimezone->TZID) {
             $timezone->TZID = $exportedTzid;
         }
-        $exportedZone = self::keepZone($timezone, $resolvedName);
+        $exportedZone = $this->keepZone($timezone, $resolvedName);
         if ($resolvedName === null || $exportedZone === $resolvedName) {
             return [$timezone, $exportedZone];
         }
 
         // Its rules are not those of its zone, and X-LIC-LOCATION does not
         // name it: export the zone itself.
-        return self::generated($resolvedName, $exportedTzid) ?? [$timezone, $exportedZone];
+        return $this->generated($resolvedName, $exportedTzid) ?? [$timezone, $exportedZone];
     }
 
     /**
@@ -223,7 +230,7 @@ class ExportedTimezones {
             return $tzid;
         }
         $exportedTzid = $this->uniqueTzid($tzid);
-        $generated = self::generated($zone, $exportedTzid);
+        $generated = $this->generated($zone, $exportedTzid);
         if ($generated === null) {
             // Nothing better to give it: not tried again for every object.
             $this->ungenerated[$zone] = true;
@@ -246,14 +253,14 @@ class ExportedTimezones {
      * @param string $tzid
      * @return array|null [VTIMEZONE, $zone]
      */
-    private static function generated($zone, $tzid) {
+    private function generated($zone, $tzid) {
         try {
             $timezone = self::generate($zone);
         } catch (\Exception $e) {
             return null;
         }
         $timezone->TZID = $tzid;
-        if (self::keepZone($timezone, $zone) !== $zone) {
+        if ($this->keepZone($timezone, $zone) !== $zone) {
             return null;
         }
 
@@ -533,8 +540,8 @@ class ExportedTimezones {
      * @param string|null $resolvedName The zone its object reads it in
      * @return string|null The zone the copy resolves to on its own
      */
-    private static function keepZone(VObject\Component $timezone, $resolvedName) {
-        $standalone = self::standaloneZoneName($timezone);
+    private function keepZone(VObject\Component $timezone, $resolvedName) {
+        $standalone = $this->zoneAlone($timezone);
         if ($resolvedName === null || $standalone === $resolvedName) {
             return $standalone;
         }
@@ -544,7 +551,7 @@ class ExportedTimezones {
             $locations[] = $location;
         }
         $timezone->{'X-LIC-LOCATION'} = $resolvedName;
-        $located = self::standaloneZoneName($timezone);
+        $located = $this->zoneAlone($timezone);
         if ($located === $resolvedName) {
             return $located;
         }
@@ -570,6 +577,23 @@ class ExportedTimezones {
             return VObject\TimeZoneUtil::getTimeZone($tzid, $document)->getName();
         } catch (\Exception $e) {
             return null;
+        }
+    }
+
+    /**
+     * standaloneZoneName() of a copy that no calendar holds yet, without
+     * copying it again, nor making a calendar for each one.
+     *
+     * @param VObject\Component $timezone
+     * @return string|null
+     */
+    private function zoneAlone(VObject\Component $timezone) {
+        $this->scratch ??= new VObject\Component\VCalendar([], false);
+        $this->scratch->add($timezone);
+        try {
+            return self::zoneName((string) $timezone->TZID, $this->scratch);
+        } finally {
+            $this->scratch->remove($timezone);
         }
     }
 

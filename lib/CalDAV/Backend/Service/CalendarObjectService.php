@@ -3,6 +3,7 @@
 namespace ESN\CalDAV\Backend\Service;
 
 use ESN\CalDAV\Backend\DAO\CalendarObjectDAO;
+use ESN\Utils\Utils;
 use \Sabre\VObject;
 
 /**
@@ -273,7 +274,7 @@ class CalendarObjectService {
     }
 
     /**
-     * Returns the PRIVATE / CONFIDENTIAL objects of a calendar with their data, whatever their content:
+     * Returns the private objects of a calendar (Utils::isPrivateClassification) with their data, whatever their content:
      * the callers evaluate a calendar-query on their sanitized form, which can match where the stored one
      * does not.
      *
@@ -283,7 +284,8 @@ class CalendarObjectService {
     public function getPrivateCalendarObjects($calendarId) {
         $query = [
             'calendarid' => $calendarId[0],
-            'classification' => ['$in' => ['PRIVATE', 'CONFIDENTIAL']]
+            // Utils::isPrivateClassification() as a query; null also excludes the objects without the field
+            'classification' => ['$nin' => [null, ...Utils::PUBLIC_CLASSIFICATIONS]]
         ];
 
         foreach ($this->calendarObjectDAO->findWithQuery($query, ['uri' => 1, 'calendardata' => 1]) as $row) {

@@ -155,6 +155,9 @@ The following invariants apply to calendar visibility transitions:
 A non-owner who may read the calendar should receive an anonymized busy event,
 not the original payload.
 
+- Any other `CLASS` value than `PUBLIC` (`X-PERSONAL`, ...) is treated as
+  `PRIVATE`, as RFC 5545 section 3.8.1.3 requires. A component without `CLASS`,
+  or with an empty one, is public.
 - Sanitized events preserve only fields allowlisted by product behavior. The
   current sanitizer keeps UID, organizer value, timing, and recurrence
   properties. Exposing the organizer must remain an explicit product decision

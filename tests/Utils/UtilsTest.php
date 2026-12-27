@@ -584,6 +584,14 @@ ICS;
         $this->assertFalse(Utils::isPrivateClassification(null));
     }
 
+    function testIsPrivateClassificationTreatsAnUnrecognisedValueAsPrivate() {
+        $this->assertTrue(Utils::isPrivateClassification('X-PERSONAL'));
+        $this->assertTrue(Utils::isPrivateClassification('restricted'));
+        $this->assertFalse(Utils::isPrivateClassification('public'));
+        $this->assertFalse(Utils::isPrivateClassification(''));
+        $this->assertFalse(Utils::isPrivateClassification('  '));
+    }
+
     function testHidePrivateEventInfoForUserMasksPrivateClassSurroundedByWhitespace() {
         $vcalendar = \Sabre\VObject\Reader::read(join("\r\n", [
             'BEGIN:VCALENDAR',

@@ -15,7 +15,7 @@ use ESN\Utils\Utils;
  * Sanitizes PRIVATE/CONFIDENTIAL events for users not allowed to see their details:
  * delegates of a user calendar, public readers and subscribers.
  * Uses the denormalized 'classification' field to avoid unnecessary parsing.
- * Only parses ICS data when classification is PRIVATE or CONFIDENTIAL
+ * Only parses ICS data when classification is private (see Utils::isPrivateClassification)
  * AND the calendar hides private events from the current user (see Utils::hidesPrivateEventsFrom).
  *
  * Legacy data without classification field is treated as non-private (no performance impact).

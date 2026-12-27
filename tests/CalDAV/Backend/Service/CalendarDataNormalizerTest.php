@@ -557,6 +557,10 @@ class CalendarDataNormalizerTest extends TestCase {
         $this->assertSame('PRIVATE', $this->denormalize($todo . self::override('PRIVATE'))['classification']);
     }
 
+    public function testOverrideWithAnUnrecognisedClassMakesTheObjectPrivate(): void {
+        $this->assertSame('X-PERSONAL', $this->denormalize(self::PUBLIC_MASTER . self::override('X-PERSONAL'))['classification']);
+    }
+
     public function testPublicSeriesKeepsItsClassification(): void {
         $this->assertSame('PUBLIC', $this->denormalize(self::PUBLIC_MASTER . self::override('PUBLIC'))['classification']);
     }

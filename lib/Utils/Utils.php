@@ -9,6 +9,9 @@ class Utils {
 
     const TEAM_ADDRESS_BOOKS_PREFIX = 'principals/team-addressbooks/';
 
+    /** The normalized CLASS values that do not make a component private, an empty CLASS being public */
+    const PUBLIC_CLASSIFICATIONS = ['', 'PUBLIC'];
+
     static function firstEmailAddress($user) {
         if (is_array($user) && array_key_exists('accounts', $user)) {
             $accounts = $user['accounts'];
@@ -452,8 +455,12 @@ class Utils {
             && self::hidesPrivateEventsFrom($node, $userPrincipal);
     }
 
+    /**
+     * Whether a CLASS value makes a component private: any value but PUBLIC, as RFC 5545 3.8.1.3 requires
+     * an unrecognised one (x-name, iana-token) to be treated as PRIVATE. No CLASS, or an empty one, is public.
+     */
     static function isPrivateClassification($classification) {
-        return in_array(self::normalizeClassification($classification), ['PRIVATE', 'CONFIDENTIAL'], true);
+        return !in_array(self::normalizeClassification($classification), self::PUBLIC_CLASSIFICATIONS, true);
     }
 
     /**

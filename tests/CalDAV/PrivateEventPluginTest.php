@@ -112,6 +112,7 @@ class PrivateEventPluginTest extends \ESN\DAV\ServerMock {
             'confidential task' => ['VTODO', 'CONFIDENTIAL'],
             'private journal' => ['VJOURNAL', 'PRIVATE'],
             'confidential journal' => ['VJOURNAL', 'CONFIDENTIAL'],
+            'task with an unrecognised class' => ['VTODO', 'X-PERSONAL'],
         ];
     }
 
@@ -226,6 +227,31 @@ class PrivateEventPluginTest extends \ESN\DAV\ServerMock {
 
         $this->assertStringContainsString('SUMMARY:Busy', $body);
         $this->assertStringNotContainsString('Hospital', $body);
+    }
+
+    function testEventWithAnUnrecognisedClassIsHiddenFromAPublicReader() {
+        $this->caldavBackend->createCalendarObject($this->publicCal['id'], 'secret.ics', $this->event('secret', 'X-PERSONAL'));
+        $path = self::PUBLIC_CALENDAR_PATH . 'secret.ics';
+        $events = '<c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">%s</c:comp-filter></c:comp-filter>';
+
+        $reads = [
+            'GET' => $this->getBody($path),
+            'PROPFIND' => $this->propFind($path, '0', '<c:calendar-data/>')['calendar-data'],
+            'REPORT' => $this->propertiesOf(
+                $this->calendarQuery(self::PUBLIC_CALENDAR_PATH, sprintf($events, '')), $path)['calendar-data'],
+        ];
+        foreach ($reads as $method => $calendarData) {
+            $this->assertStringContainsString('SUMMARY:Busy', $calendarData, $method);
+            $this->assertStringNotContainsString('Doctor', $calendarData, $method);
+            $this->assertStringNotContainsString('Hospital', $calendarData, $method);
+        }
+
+        // Matched on its reduced form: the hidden fields cannot be probed, and "Busy" is found
+        $summary = '<c:prop-filter name="SUMMARY"><c:text-match>%s</c:text-match></c:prop-filter>';
+        $this->assertStringNotContainsString('secret.ics',
+            $this->calendarQuery(self::PUBLIC_CALENDAR_PATH, sprintf($events, sprintf($summary, 'Doctor'))));
+        $this->assertStringContainsString('secret.ics',
+            $this->calendarQuery(self::PUBLIC_CALENDAR_PATH, sprintf($events, sprintf($summary, 'Busy'))));
     }
 
     private function authenticateAsTechnicalUser() {

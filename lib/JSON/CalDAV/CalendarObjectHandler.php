@@ -366,7 +366,7 @@ class CalendarObjectHandler {
         foreach (array_merge($changes['added'], $changes['modified']) as $uri) {
             $items[] = [
                 '_links' => [
-                    'self' => [ 'href' => $baseUri . $nodePath . '/' . $uri ]
+                    'self' => [ 'href' => $baseUri . \Sabre\HTTP\encodePath($nodePath . '/' . $uri) ]
                 ],
                 'status' => 200
             ];
@@ -376,7 +376,7 @@ class CalendarObjectHandler {
         foreach ($changes['deleted'] as $uri) {
             $items[] = [
                 '_links' => [
-                    'self' => [ 'href' => $baseUri . $nodePath . '/' . $uri ]
+                    'self' => [ 'href' => $baseUri . \Sabre\HTTP\encodePath($nodePath . '/' . $uri) ]
                 ],
                 'status' => 404
             ];

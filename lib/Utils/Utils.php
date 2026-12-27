@@ -551,7 +551,7 @@ class Utils {
                 if (!$params['strip404s']) {
                     $items[] = [
                         '_links' => [
-                            'self' => ['href' => $params['baseUri'] . $entry['href']]
+                            'self' => ['href' => $params['baseUri'] . \Sabre\HTTP\encodePath($entry['href'])]
                         ],
                         'status' => 404
                     ];
@@ -562,7 +562,7 @@ class Utils {
 
             $items[] = [
                 '_links' => [
-                    'self' => [ 'href' => $params['baseUri'] . $entry['href'] ]
+                    'self' => [ 'href' => $params['baseUri'] . \Sabre\HTTP\encodePath($entry['href']) ]
                 ],
                 'etag' => $entry[200]['{DAV:}getetag'],
                 'data' => $entry[200][$params['dataKey']],

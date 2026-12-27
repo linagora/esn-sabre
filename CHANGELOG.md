@@ -5,9 +5,39 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Added
+
+ - `SABRE_MAX_ALARMS_PER_EVENT` (default `50`, negative disables it) limits the `VALARM` components of each `VEVENT`. A `PUT` above it is answered `403`, and an iTIP `REQUEST` that would take the recipient's copy above it gets the schedule status `5.0`. `REPLY` and `CANCEL` are not limited. An event already stored above the limit can still be read, deleted and modified as long as the count does not grow
+ - `SABRE_MAX_OVERRIDES_PER_OBJECT` (default `1000`, negative disables it) limits the modified occurrences (`VEVENT` with a `RECURRENCE-ID`) of a calendar object, under the same rules as `SABRE_MAX_ALARMS_PER_EVENT`. A `REPLY` can still add the occurrence it answers to the organizer's event
+ - `SABRE_MAX_ATTENDEES_PER_EVENT` (default `1000`, negative disables it) limits the `ATTENDEE` properties of each `VEVENT`, under the same rules. The `403` carries the `CALDAV:max-attendees-per-instance` precondition, and calendars expose the limit as the property of the same name (RFC 4791)
+ - `SABRE_MAX_CALENDARS_PER_USER` (default `256`, negative disables it) limits the calendars listed in a user's home (owned, subscribed and shared with them). Once reached, creating a calendar or subscribing to one is answered `403`. Shares are never refused, and the calendars provisioned by the server, resources and team calendars are not limited
+ - `SABRE_MAX_ADDRESS_BOOKS_PER_USER` (default `256`, negative disables it) limits the address books listed in a user's home, under the same rules. The address books of a domain shared with the user are not counted, and the homes of domains and team address books are not limited
+
+### Changed
+
+ - A `BYWEEKNO` in a `DAILY` recurrence rule (`RRULE` or `EXRULE`), which RFC 5545 only allows in a `YEARLY` rule and which was ignored so that the event recurred every day, is now refused: a `PUT` is answered `400` and an iTIP `REQUEST` gets the schedule status `5.0`. An event already stored with such a rule can still be read, deleted and modified as long as the write does not add one
+ - An href longer than 8192 bytes is now answered `400`
+
 ### Performance
 
  - ISSUE-946 The RabbitMQ messages can be published through the Twake Calendar side service publish API (`SIDE_SERVICE_PUBLISH_URL`, `SIDE_SERVICE_PUBLISH_SECRET`), which keeps its RabbitMQ connection and channels open, instead of opening an AMQP connection on every `PUT`, `DELETE` and iTIP request (about 4 ms of a 30 ms write). The messages of a request are sent in one call at its end, whatever their count and exchanges. Unset, Sabre publishes over AMQP as before. See [doc/CONFIGURE.md](doc/CONFIGURE.md#runtime-settings) (#946)
+ - A `REPLY` answering several occurrences of a recurring event is processed faster: the organizer's series is expanded once, and the merged `REPLY` is parsed and serialized once instead of once per occurrence
+ - A `VALARM` time-range `calendar-query` evaluates a recurring event once for all its alarms instead of once per alarm
+ - The pending iTIP deliveries of a write are serialized and published one at a time, which lowers the memory used by writes on events with many recipients, and the `VEVENT`s of a scheduled event are indexed once for all its messages
+ - The properties of a `PROPPATCH`, `MKCOL` or `MKCALENDAR` body are added in place instead of being copied for each `{DAV:}set`
+
+### Fixed
+
+ - Removing the address books shared by a group no longer takes the user's first own address book when the shared one was already removed, which listed the user's own address books twice in the same group
+ - An event declined by an attendee whose address is surrounded by trimmed characters is no longer created again by the next `REQUEST`
+
+### Security
+
+ - A `DELETE` of `.../book/%2E`, or a `COPY` or `MOVE` of a card to such a destination, no longer deletes the whole address book: percent-encoded dot segments in the URL or `Destination` of a request are refused
+ - An `ORGANIZER` whose name Sabre repaired can no longer slip an outsider into a team calendar past the organizer check
+ - `ATTACH` of a script link (`javascript:`, `vbscript:`, `data:`), including `ATTACH;ENCODING=BASE64`, is no longer stored or forwarded to attendees, whether or not `TRUSTED_ATTACH_URL_BASE` is set (#1033, #1037)
+ - The `EMAIL` alarms of iTIP messages received through `POST /itip` or the `ITIP` verb are now filtered like those of a `PUT`, so that an invitation can no longer plant reminders mailed to anyone with a text of its choice (#1026)
+ - A `CANCEL` from a sender who is not the `ORGANIZER` of the stored copy is refused, and is never treated as a team calendar handover (#1035, #1036)
 
 ## [2.7.0] - 2026-12-17
 

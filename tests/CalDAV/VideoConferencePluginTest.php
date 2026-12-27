@@ -49,6 +49,9 @@ class VideoConferencePluginTest extends \PHPUnit\Framework\TestCase {
         return [
             'javascript video link' => ['X-OPENPAAS-VIDEOCONFERENCE:javascript:alert(document.cookie)'],
             'obfuscated javascript video link' => ['X-OPENPAAS-VIDEOCONFERENCE: JavaScript\t:alert(1)'],
+            'escaped line feed in the scheme' => ['X-OPENPAAS-VIDEOCONFERENCE:java\nscript:alert(1)'],
+            'escaped upper case line feed in the scheme' => ['X-OPENPAAS-VIDEOCONFERENCE:\Njavascript:alert(1)'],
+            'escaped line feed in a conference' => ['CONFERENCE;VALUE=URI:java\nscript:alert(1)'],
             'javascript conference' => ['CONFERENCE;VALUE=URI:javascript:alert(1)'],
             'javascript video conference' => ['CONFERENCE;VALUE=URI;FEATURE=VIDEO:javascript:alert(1)'],
             'vbscript conference' => ['CONFERENCE;VALUE=URI:vbscript:msgbox(1)'],

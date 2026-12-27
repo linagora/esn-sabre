@@ -119,19 +119,20 @@ class CalendarInstanceDAO extends BaseDAO {
         return $this->deleteMany(['calendarid' => new \MongoDB\BSON\ObjectId($calendarId)]);
     }
 
-    public function findInstanceByCalendarIdAndShareHref($calendarId, $shareHref) {
-        return $this->findOne(
+    /** @return array[] */
+    public function findInstancesByCalendarIdAndShareHref($calendarId, $shareHref) {
+        return $this->find(
             ['calendarid' => new \MongoDB\BSON\ObjectId($calendarId), 'share_href' => $shareHref],
             ['projection' => ['uri' => 1]]
-        );
+        )->toArray();
     }
 
-    public function deleteInstanceByCalendarIdAndShareHref($calendarId, $shareHref) {
-        return $this->deleteOne(['calendarid' => new \MongoDB\BSON\ObjectId($calendarId), 'share_href' => $shareHref]);
+    public function deleteInstancesByCalendarIdAndShareHref($calendarId, $shareHref) {
+        return $this->deleteMany(['calendarid' => new \MongoDB\BSON\ObjectId($calendarId), 'share_href' => $shareHref]);
     }
 
     public function updateShareeAccess($calendarId, $shareHref, array $updateData) {
-        return $this->updateOne(
+        return $this->updateMany(
             ['calendarid' => new \MongoDB\BSON\ObjectId($calendarId), 'share_href' => $shareHref],
             ['$set' => $updateData]
         );

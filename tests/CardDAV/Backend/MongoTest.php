@@ -349,6 +349,51 @@ class MongoTest extends AbstractDatabaseTestBase {
         ];
     }
 
+    function testAUserHasOneShareOfAnAddressBookHoweverManyTimesItIsShared() {
+        $sharee = fn(string $href, int $access) => new \Sabre\DAV\Xml\Element\Sharee([
+            'href' => $href, 'principal' => 'principals/users/user2', 'access' => $access
+        ]);
+        $invites = fn() => array_map(fn($invite) => [$invite->href, $invite->access], $this->backend->getInvites($this->bookId));
+
+        $this->backend->updateInvites($this->bookId, [
+            $sharee('mailto:user2@example.org', SPlugin::ACCESS_READ), $sharee('mailto:user2@example.org', SPlugin::ACCESS_READ),
+            $sharee('mailto:alias2@example.org', SPlugin::ACCESS_READ)
+        ]);
+        $this->assertSame([['mailto:alias2@example.org', SPlugin::ACCESS_READ]], $invites());
+
+        $this->backend->updateInvites($this->bookId, [$sharee('mailto:user2@example.org', SPlugin::ACCESS_READWRITE)]);
+        $this->assertSame([['mailto:alias2@example.org', SPlugin::ACCESS_READWRITE]], $invites());
+
+        $this->backend->updateInvites($this->bookId, [
+            $sharee('mailto:user2@example.org', SPlugin::ACCESS_READ), $sharee('mailto:alias2@example.org', SPlugin::ACCESS_NOACCESS)
+        ]);
+        $this->assertSame([['mailto:user2@example.org', SPlugin::ACCESS_READ]], $invites());
+
+        // A sharee that is ignored does not hide the removal
+        $this->backend->updateInvites($this->bookId, [
+            $sharee('mailto:alias2@example.org', SPlugin::ACCESS_NOACCESS), $sharee('mailto:other2@example.org', SPlugin::ACCESS_SHAREDOWNER)
+        ]);
+        $this->assertSame([], $invites());
+    }
+
+    function testTheSharesAUserAlreadyHasSeveralTimesAreAllUpdatedAndRemoved() {
+        $sharee = fn(string $href, int $access) => new \Sabre\DAV\Xml\Element\Sharee([
+            'href' => $href, 'principal' => 'principals/users/user2', 'access' => $access
+        ]);
+        $accesses = fn() => array_map(fn($invite) => $invite->access, $this->backend->getInvites($this->bookId));
+        $this->backend->updateInvites($this->bookId, [$sharee('mailto:user2@example.org', SPlugin::ACCESS_READWRITE)]);
+        $shares = $this->db->selectCollection('sharedaddressbooks');
+        $share = (array) $shares->findOne(['share_href' => 'mailto:user2@example.org'], ['projection' => ['_id' => 0]]);
+        $shares->insertOne(['uri' => 'copy', 'share_href' => 'mailto:alias2@example.org'] + $share);
+        $this->assertSame([SPlugin::ACCESS_READWRITE, SPlugin::ACCESS_READWRITE], $accesses());
+
+        $this->backend->updateInvites($this->bookId, [$sharee('mailto:alias2@example.org', SPlugin::ACCESS_READ)]);
+        $this->assertSame([SPlugin::ACCESS_READ, SPlugin::ACCESS_READ], $accesses());
+
+        $this->backend->updateInvites($this->bookId, [$sharee('mailto:other2@example.org', SPlugin::ACCESS_NOACCESS)]);
+        $this->assertSame([], $accesses());
+    }
+
     function testCreatingMultipleDelegationsNotifiesSourceOnce() {
         $sourceEvents = [];
         $copyEvents = [];

@@ -5,6 +5,7 @@ namespace ESN\CardDAV\Backend;
 use Sabre\Event\EventEmitter;
 use ESN\DAV\ChangeLog\ChangeLog;
 use ESN\DAV\Sharing\Plugin as SPlugin;
+use ESN\DAV\Sharing\ShareeList;
 use ESN\DAV\SortOrder;
 use ESN\CardDAV\ContactEmails;
 use ESN\CardDAV\ContactFilters;
@@ -1168,7 +1169,6 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
      * @return void
      */
     function updateInvites($addressBookId, array $sharees) {
-        $currentInvites = $this->getInvites($addressBookId);
         $mongoAddressBookId = new \MongoDB\BSON\ObjectId($addressBookId);
 
         $collection = $this->db->selectCollection($this->addressBooksTableName);
@@ -1184,38 +1184,21 @@ class Mongo extends \Sabre\CardDAV\Backend\AbstractBackend implements
         $shareesToUpdate = [];
         $shareesToRemove = [];
 
-        foreach($sharees as $sharee) {
+        // Before they are resolved: a sharee that is ignored must not replace one that is not.
+        $sharees = array_filter($sharees, fn($sharee) => $sharee->access === SPlugin::ACCESS_NOACCESS || (
+            // restrict on available accesses
+            in_array($sharee->access, [SPlugin::ACCESS_READ, SPlugin::ACCESS_READWRITE, SPlugin::ACCESS_ADMINISTRATION], true)
+            // you cannot share to no one
+            && $sharee->principal !== null
+            // you can not share to yourself
+            && $sharee->principal !== $sharerAddressBook['principaluri']
+        ));
+
+        $currentInvites = $this->getInvites($addressBookId);
+        foreach (ShareeList::resolve($sharees, $currentInvites) as $sharee) {
             if ($sharee->access === SPlugin::ACCESS_NOACCESS) {
                 $shareesToRemove[] = $sharee;
-                continue;
-            }
-
-            // restrict on available accesses
-            if ($sharee->access !== SPlugin::ACCESS_READ &&
-                $sharee->access !== SPlugin::ACCESS_READWRITE &&
-                $sharee->access !== SPlugin::ACCESS_ADMINISTRATION) {
-                continue;
-            }
-
-            // you cannot share to no one
-            if (is_null($sharee->principal)) {
-                continue;
-            }
-
-            // you can not share to yourself
-            if ($sharee->principal === $sharerAddressBook['principaluri']) {
-                continue;
-            }
-
-            $isShareeExisting = false;
-            foreach($currentInvites as $oldSharee) {
-                if ($oldSharee->href === $sharee->href) {
-                    $isShareeExisting = true;
-                    break;
-                }
-            }
-
-            if ($isShareeExisting) {
+            } elseif (ShareeList::invite($sharee->href, $currentInvites)) {
                 $shareesToUpdate[] = $sharee;
             } else {
                 $shareesToCreate[] = $sharee;

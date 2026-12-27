@@ -1007,6 +1007,94 @@ abstract class AbstractDatabaseTestBase extends \PHPUnit\Framework\TestCase {
         $this->assertNull($result);
     }
 
+    function testAUserHasOneInstanceOfACalendarHoweverManyTimesItIsShared() {
+        $backend = $this->getBackend();
+        $backend->createCalendar('principals/user1/userID', 'somerandomid', []);
+        $calendar = $backend->getCalendarsForUser('principals/user1/userID')[0];
+        $sharee = fn(string $href, int $access) => new Sharee([
+            'href' => $href, 'principal' => 'principals/user2/userID', 'access' => $access
+        ]);
+        $accesses = fn() => array_map(fn($shared) => $shared['share-access'], $backend->getCalendarsForUser('principals/user2/userID'));
+        $read = \Sabre\DAV\Sharing\Plugin::ACCESS_READ;
+        $write = \Sabre\DAV\Sharing\Plugin::ACCESS_READWRITE;
+        $none = \Sabre\DAV\Sharing\Plugin::ACCESS_NOACCESS;
+
+        $backend->updateInvites($calendar['id'], [
+            $sharee('mailto:user2@example.org', $read), $sharee('mailto:user2@example.org', $read), $sharee('mailto:alias2@example.org', $read)
+        ]);
+        $this->assertSame([$read], $accesses());
+
+        // Under another address of the same user, the share they have is updated
+        $backend->updateInvites($calendar['id'], [$sharee('mailto:user2@example.org', $write)]);
+        $this->assertSame([$write], $accesses());
+        $this->assertCount(2, $backend->getInvites($calendar['id']));
+
+        // An address replaced by another one, in either order
+        $backend->updateInvites($calendar['id'], [$sharee('mailto:user2@example.org', $read), $sharee('mailto:alias2@example.org', $none)]);
+        $this->assertSame([$read], $accesses());
+        $this->assertSame('mailto:user2@example.org', $backend->getInvites($calendar['id'])[1]->href);
+
+        $backend->updateInvites($calendar['id'], [$sharee('mailto:alias2@example.org', $none)]);
+        $this->assertSame([], $accesses());
+    }
+
+    function testTheSharesAUserAlreadyHasSeveralTimesAreAllUpdatedAndRemoved() {
+        $backend = $this->getBackend();
+        $backend->createCalendar('principals/user1/userID', 'somerandomid', []);
+        $calendar = $backend->getCalendarsForUser('principals/user1/userID')[0];
+        $sharee = fn(string $href, int $access) => new Sharee([
+            'href' => $href, 'principal' => 'principals/user2/userID', 'access' => $access
+        ]);
+        // Without the one of the owner
+        $accesses = fn() => array_map(fn($invite) => $invite->access, array_slice($backend->getInvites($calendar['id']), 1));
+        $read = \Sabre\DAV\Sharing\Plugin::ACCESS_READ;
+        $write = \Sabre\DAV\Sharing\Plugin::ACCESS_READWRITE;
+        $none = \Sabre\DAV\Sharing\Plugin::ACCESS_NOACCESS;
+
+        // As stored before a user had one share only: two addresses, the first one twice
+        $store = function() use ($backend, $calendar, $sharee, $write) {
+            $backend->updateInvites($calendar['id'], [$sharee('mailto:user2@example.org', $write)]);
+            $instances = (new \MongoDB\Client(ESN_MONGO_SABREURI))->{ESN_MONGO_SABREDB}->calendarinstances;
+            $instance = $instances->findOne(['share_href' => 'mailto:user2@example.org'], ['projection' => ['_id' => 0]]);
+            foreach (['mailto:user2@example.org', 'mailto:alias2@example.org'] as $i => $href) {
+                $instances->insertOne(['uri' => "copy$i", 'share_href' => $href] + (array) $instance);
+            }
+        };
+
+        $store();
+        $this->assertSame([$write, $write, $write], $accesses());
+        $backend->updateInvites($calendar['id'], [$sharee('mailto:user2@example.org', $read), $sharee('mailto:alias2@example.org', $read)]);
+        $this->assertSame([$read, $read, $read], $accesses());
+
+        $backend->updateInvites($calendar['id'], [$sharee('mailto:user2@example.org', $none)]);
+        $this->assertSame([$read], $accesses());
+        $backend->updateInvites($calendar['id'], [$sharee('mailto:user2@example.org', $none)]);
+        $this->assertSame([], $accesses());
+
+        $store();
+        $backend->updateInvites($calendar['id'], [$sharee('mailto:other2@example.org', $none)]);
+        $this->assertSame([], $accesses());
+    }
+
+    function testARefusedSelfDelegationRemovesNoShare() {
+        $backend = $this->getBackend();
+        $backend->createCalendar('principals/user1/userID', 'somerandomid', []);
+        $calendar = $backend->getCalendarsForUser('principals/user1/userID')[0];
+        $sharee = fn(int $user, int $access) => new Sharee([
+            'href' => "mailto:user$user@example.org", 'principal' => "principals/user$user/userID", 'access' => $access
+        ]);
+        $backend->updateInvites($calendar['id'], [$sharee(2, \Sabre\DAV\Sharing\Plugin::ACCESS_READ)]);
+
+        try {
+            $backend->updateInvites($calendar['id'], [
+                $sharee(1, \Sabre\DAV\Sharing\Plugin::ACCESS_READ), $sharee(2, \Sabre\DAV\Sharing\Plugin::ACCESS_NOACCESS)
+            ]);
+            $this->fail('The owner was made a sharee');
+        } catch (\Sabre\DAV\Exception\BadRequest $e) {
+        }
+        $this->assertCount(1, $backend->getCalendarsForUser('principals/user2/userID'));
+    }
+
     function testGetInvites() {
         $backend = $this->getBackend();
         $backend->createCalendar('principals/user1/userID', 'somerandomid', []);

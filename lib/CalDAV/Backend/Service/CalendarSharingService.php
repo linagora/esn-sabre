@@ -3,6 +3,7 @@
 namespace ESN\CalDAV\Backend\Service;
 
 use ESN\CalDAV\Backend\DAO\CalendarInstanceDAO;
+use ESN\DAV\Sharing\ShareeList;
 use ESN\Utils\Utils;
 use Sabre\Event\EventEmitter;
 
@@ -80,13 +81,18 @@ class CalendarSharingService {
 
         $currentInvites = $this->getInvites([$calendarId, $instanceId]);
         $existingInstance = $this->calendarInstanceDAO->findInstanceById($instanceId, ['_id' => 0]);
+        foreach($sharees as $sharee) {
+            if ($sharee->access !== \Sabre\DAV\Sharing\Plugin::ACCESS_NOACCESS && $this->isSelfDelegation($sharee, $existingInstance, $currentInvites)) {
+                throw new \Sabre\DAV\Exception\BadRequest('Cannot delegate a calendar to yourself');
+            }
+        }
+
         $sourceCalendarPath = $this->getSourceCalendarPath($calendarId);
 
         $calendarInstances = [];
 
-        foreach($sharees as $sharee) {
-            $result = $this->processSharee($calendarId, $sharee, $currentInvites, $existingInstance);
-            if ($result) {
+        foreach(ShareeList::resolve($sharees, $currentInvites) as $sharee) {
+            foreach ($this->processSharee($calendarId, $sharee, $currentInvites, $existingInstance) as $result) {
                 if ($sourceCalendarPath) {
                     $result['sourceCalendarPath'] = $sourceCalendarPath;
                 }
@@ -129,28 +135,23 @@ class CalendarSharingService {
      * @param object $sharee
      * @param array $currentInvites
      * @param array $existingInstance
-     * @return array|null Calendar instance data or null
+     * @return array[] the data of each calendar instance changed
      */
     private function processSharee($calendarId, $sharee, $currentInvites, $existingInstance) {
         if ($sharee->access === \Sabre\DAV\Sharing\Plugin::ACCESS_NOACCESS) {
             return $this->removeSharee($calendarId, $sharee);
         }
 
-        if ($this->isSelfDelegation($sharee, $existingInstance, $currentInvites)) {
-            throw new \Sabre\DAV\Exception\BadRequest('Cannot delegate a calendar to yourself');
-        }
-
         $this->setShareeInviteStatus($sharee);
 
         // Check if sharee already exists (update case)
-        foreach($currentInvites as $oldSharee) {
-            if ($oldSharee->href === $sharee->href) {
-                return $this->updateSharee($calendarId, $sharee, $oldSharee);
-            }
+        $oldSharee = ShareeList::invite($sharee->href, $currentInvites);
+        if ($oldSharee) {
+            return $this->updateSharee($calendarId, $sharee, $oldSharee);
         }
 
         // New sharee (create case)
-        return $this->createSharee($calendarId, $sharee, $existingInstance);
+        return [$this->createSharee($calendarId, $sharee, $existingInstance)];
     }
 
     private function isSelfDelegation($sharee, $existingInstance, $currentInvites) {
@@ -189,21 +190,30 @@ class CalendarSharingService {
      *
      * @param string $calendarId
      * @param object $sharee
-     * @return array|null Calendar instance data or null
+     * @return array[] the data of each calendar instance removed
      */
     private function removeSharee($calendarId, $sharee) {
-        $uri = $this->calendarInstanceDAO->findInstanceByCalendarIdAndShareHref($calendarId, $sharee->href);
-        $this->calendarInstanceDAO->deleteInstanceByCalendarIdAndShareHref($calendarId, $sharee->href);
+        $instances = $this->calendarInstanceDAO->findInstancesByCalendarIdAndShareHref($calendarId, $sharee->href);
+        $this->calendarInstanceDAO->deleteInstancesByCalendarIdAndShareHref($calendarId, $sharee->href);
 
-        if ($uri) {
-            return [
-                'uri' => $uri['uri'],
-                'type' => 'delete',
+        return $this->changesOf($instances, 'delete', $sharee);
+    }
+
+    /**
+     * A calendar shared before the hrefs of a request were made distinct may have several
+     * instances with the same one.
+     */
+    private function changesOf(iterable $instances, string $type, $sharee): array {
+        $changes = [];
+        foreach ($instances as $instance) {
+            $changes[] = [
+                'uri' => $instance['uri'],
+                'type' => $type,
                 'sharee' => $sharee
             ];
         }
 
-        return null;
+        return $changes;
     }
 
     /**
@@ -212,7 +222,7 @@ class CalendarSharingService {
      * @param string $calendarId
      * @param object $sharee
      * @param object $oldSharee
-     * @return array Calendar instance data
+     * @return array[] the data of each calendar instance updated
      */
     private function updateSharee($calendarId, $sharee, $oldSharee) {
         $sharee->properties = array_merge($oldSharee->properties, $sharee->properties);
@@ -227,13 +237,9 @@ class CalendarSharingService {
 
         $this->calendarInstanceDAO->updateShareeAccess($calendarId, $sharee->href, $updateData);
 
-        $uri = $this->calendarInstanceDAO->findInstanceByCalendarIdAndShareHref($calendarId, $sharee->href);
-
-        return [
-            'uri' => $uri['uri'],
-            'type' => 'update',
-            'sharee' => $sharee
-        ];
+        return $this->changesOf(
+            $this->calendarInstanceDAO->findInstancesByCalendarIdAndShareHref($calendarId, $sharee->href), 'update', $sharee
+        );
     }
 
     /**

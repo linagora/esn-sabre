@@ -111,7 +111,7 @@ class CalendarObjectLimits {
         return match ($setting) {
             self::MAX_ALARMS_PER_EVENT => $this->maxPerEvent($vevents, 'VALARM'),
             self::MAX_OVERRIDES_PER_OBJECT => count(array_filter($vevents, fn(Component $vevent) => isset($vevent->{'RECURRENCE-ID'}))),
-            self::MAX_ATTENDEES_PER_EVENT => $this->maxPerEvent($vevents, 'ATTENDEE'),
+            self::MAX_ATTENDEES_PER_EVENT => max($this->maxPerEvent($vevents, 'ATTENDEE'), $this->distinctAttendees($vevents)),
         };
     }
 
@@ -123,11 +123,26 @@ class CalendarObjectLimits {
         return max([0, ...array_map(fn(Component $vevent) => count($vevent->select($name)), $vevents)]);
     }
 
+    /**
+     * The attendees of the event over all its occurrences: a write sends each of them a
+     * message holding the whole object.
+     */
+    private function distinctAttendees(array $vevents): int {
+        $attendees = [];
+        foreach ($vevents as $vevent) {
+            foreach ($vevent->select('ATTENDEE') as $attendee) {
+                $attendees[strtolower(trim((string) $attendee->getValue()))] = true;
+            }
+        }
+
+        return count($attendees);
+    }
+
     private function limitExceeded(string $setting, int $count, int $limit): CalendarObjectLimitExceeded {
         return match ($setting) {
             self::MAX_ALARMS_PER_EVENT => new CalendarObjectLimitExceeded("A VEVENT has $count VALARM components, at most $limit are allowed"),
             self::MAX_OVERRIDES_PER_OBJECT => new CalendarObjectLimitExceeded("The calendar object has $count VEVENT components with a RECURRENCE-ID, at most $limit are allowed"),
-            self::MAX_ATTENDEES_PER_EVENT => new MaxAttendeesPerInstanceExceeded("A VEVENT has $count ATTENDEE properties, at most $limit are allowed"),
+            self::MAX_ATTENDEES_PER_EVENT => new MaxAttendeesPerInstanceExceeded("The event has $count attendees, at most $limit are allowed in one VEVENT and over all its occurrences"),
         };
     }
 }

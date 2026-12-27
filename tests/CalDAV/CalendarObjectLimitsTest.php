@@ -177,6 +177,17 @@ class CalendarObjectLimitsTest extends \ESN\DAV\ServerMock {
         $this->assertStringContainsString('<cal:max-attendees-per-instance', $response->getBodyAsString());
     }
 
+    function testTheAttendeesOfAllTheOccurrencesCountOnceEach() {
+        Env::init([CalendarObjectLimits::MAX_ATTENDEES_PER_EVENT => 3]);
+        $guests = fn(string ...$names) => preg_replace_callback('/^RECURRENCE-ID/m', function () use (&$names) {
+            return 'ATTENDEE:' . array_shift($names) . "\r\nRECURRENCE-ID";
+        }, $this->eventOf(self::ME, ['overrides' => 3]));
+
+        $this->assertSame(403, $this->put($guests('mailto:a@example.com', 'mailto:b@example.com', 'mailto:c@example.com'))->getStatus());
+        $this->assertNull($this->stored());
+        $this->assertSame(201, $this->put($guests('mailto:a@example.com', 'mailto:b@example.com', 'MAILTO:A@example.com'))->getStatus());
+    }
+
     function testCalendarsAdvertiseTheAttendeeLimit() {
         $this->assertStringContainsString('<cal:max-attendees-per-instance>1000</cal:max-attendees-per-instance>', $this->propFindAttendeeLimit());
 

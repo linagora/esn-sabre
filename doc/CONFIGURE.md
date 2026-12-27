@@ -99,6 +99,8 @@ of `config.json`.
 | `SABRE_MAX_ALARMS_PER_EVENT` | `50` | Maximum number of `VALARM` per `VEVENT`; See [calendar object limits](#calendar-object-limits) |
 | `SABRE_MAX_OVERRIDES_PER_OBJECT` | `1000` | Maximum number of modified occurrences (`VEVENT` with a `RECURRENCE-ID`) per calendar object; See [calendar object limits](#calendar-object-limits) |
 | `SABRE_MAX_ATTENDEES_PER_EVENT` | `1000` | Maximum number of `ATTENDEE` per `VEVENT`, and of distinct attendees per calendar object; See [calendar object limits](#calendar-object-limits) |
+| `SABRE_MAX_FREEBUSY_USERS` | `250` | Maximum number of distinct users of a `POST /calendars/freebusy` request; See [free/busy requests](#freebusy-requests) |
+| `SABRE_MAX_FREEBUSY_DAYS` | `366` | Longest window of a `POST /calendars/freebusy` request, in days; See [free/busy requests](#freebusy-requests) |
 | `SABRE_MAX_CALENDARS_PER_USER` | `256` | Number of calendars from which a user cannot add one; See [collections per user](#collections-per-user) |
 | `SABRE_MAX_ADDRESS_BOOKS_PER_USER` | `256` | Number of address books from which a user cannot add one; See [collections per user](#collections-per-user) |
 | `SABRE_CONTACT_SEARCH_MIN_LENGTH` | `3` | Minimum length, in characters, of the `search` of a contact listing; a shorter search returns no contact. `0` or negative removes the minimum. See [JSON API](JSON-API.md) |
@@ -224,6 +226,15 @@ For each of them:
 A `PUT` (iCalendar or jCal, import included) above a limit is answered `403`. An iTIP `REQUEST` that would take the copy of its recipient above a limit is not delivered: its schedule status is `5.0`, and the other recipients are not affected. An update never replaces the alarms its recipient set: the email alarms of the organizer that do not fit in the limit with them are left out.
 
 Events already stored above a limit can still be read, deleted, copied and moved. They can be modified as long as the exceeding count does not grow, they keep receiving their updates, and their organizer can still invite attendees on the same server. `REPLY` and `CANCEL` messages are not limited. An attendee who answers one more occurrence modifies their own copy: this `PUT` is refused once the copy holds `SABRE_MAX_OVERRIDES_PER_OBJECT` modified occurrences.
+
+## Free/busy requests
+
+These settings bound what one `POST /calendars/freebusy` request reads:
+
+- `SABRE_MAX_FREEBUSY_USERS` (default `250`): distinct users. A user given several times is read and answered once.
+- `SABRE_MAX_FREEBUSY_DAYS` (default `366`): days between `start` and `end`.
+
+A request above a limit is answered `400`. Unset, empty, `0` or non-numeric values are treated as the default, a negative value disables the limit.
 
 ## Collections per user
 

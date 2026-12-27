@@ -2,6 +2,7 @@
 
 namespace ESN\JSON;
 
+use ESN\Utils\Env;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Sabre\DAV\ServerPlugin;
 use Sabre\VObject\Document;
@@ -99,7 +100,14 @@ END:VCALENDAR
         $this->caldavBackend->createCalendarObject($this->cal['id'], 'event3.ics', $this->durationEvent);
     }
 
+    protected function tearDown(): void {
+        Env::reset();
+        parent::tearDown();
+    }
+
     function testFreeBusy() {
+        // The two events are more than a year apart.
+        Env::init([FreeBusyPlugin::MAX_DAYS => -1]);
         $request = \Sabre\HTTP\Sapi::createFromServerArray(array(
             'REQUEST_METHOD'    => 'POST',
             'HTTP_CONTENT_TYPE' => 'application/json',
@@ -119,6 +127,8 @@ END:VCALENDAR
     }
 
     function testFreeBusyWithFilteredEvent() {
+        // The two events are more than a year apart.
+        Env::init([FreeBusyPlugin::MAX_DAYS => -1]);
         $request = \Sabre\HTTP\Sapi::createFromServerArray(array(
             'REQUEST_METHOD'    => 'POST',
             'HTTP_CONTENT_TYPE' => 'application/json',
@@ -454,6 +464,7 @@ END:VCALENDAR
 
         // 3653 daily occurrences up to the end of the window, over the default
         // limit of 3500.
+        Env::init([FreeBusyPlugin::MAX_DAYS => -1]);
         $jsonResponse = $this->requestFreeBusy([
             'start' => '20261102T000000Z',
             'end' => '20361102T000000Z',
@@ -471,7 +482,7 @@ END:VCALENDAR
     function testFreeBusyShouldSkipUsersThatAreNotCalendarHomes() {
         [$code, $body] = $this->server->getPlugin('caldav-freebusy')->getBulkFreeBusy(json_decode(json_encode([
             'start' => '20120101T000000Z',
-            'end' => '20150101T000000Z',
+            'end' => '20130101T000000Z',
             'users' => ['', null, 42, ['nested'], self::USER1_ID . '/' . $this->cal['uri'], self::USER1_ID]
         ])));
 
@@ -483,7 +494,7 @@ END:VCALENDAR
     function testFreeBusyShouldSkipAnUnknownUser() {
         $jsonResponse = $this->requestFreeBusy([
             'start' => '20120101T000000Z',
-            'end' => '20150101T000000Z',
+            'end' => '20130101T000000Z',
             'users' => [self::USER1_ID, '000000000000000000000000']
         ]);
 
@@ -945,6 +956,42 @@ END:VCALENDAR
                 'users' => [self::USER1_ID]
             ])->users[0]->calendars[0]->busy
         );
+    }
+
+    function testFreeBusyShouldAnswerARepeatedUserOnce() {
+        $data = $this->freebusyBulkWithDurationEvent;
+        $data['users'] = array_fill(0, 1000, self::USER1_ID);
+
+        $this->assertCount(1, $this->requestFreeBusy($data)->users);
+    }
+
+    function testFreeBusyShouldLimitItsUsersAndItsWindow() {
+        $users = fn($count) => array_map(fn($i) => "user$i", range(1, $count));
+        $status = fn($users, $end) => $this->freeBusyStatus(['start' => '20270101T000000Z', 'end' => $end, 'users' => $users]);
+
+        $this->assertSame(200, $status($users(250), '20280102T000000Z'));
+        $this->assertSame(400, $status($users(251), '20270102T000000Z'));
+        $this->assertSame(400, $status($users(1), '20280102T000001Z'));
+
+        Env::init([FreeBusyPlugin::MAX_USERS => 2, FreeBusyPlugin::MAX_DAYS => 7]);
+        $this->assertSame(200, $status($users(2), '20270108T000000Z'));
+        $this->assertSame(400, $status($users(3), '20270108T000000Z'));
+        $this->assertSame(400, $status($users(2), '20270109T000000Z'));
+
+        Env::init([FreeBusyPlugin::MAX_USERS => -1, FreeBusyPlugin::MAX_DAYS => -1]);
+        $this->assertSame(200, $status($users(251), '20370101T000000Z'));
+    }
+
+    private function freeBusyStatus($data) {
+        $request = \Sabre\HTTP\Sapi::createFromServerArray([
+            'REQUEST_METHOD'    => 'POST',
+            'HTTP_CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT'       => 'application/json',
+            'REQUEST_URI'       => '/calendars/freebusy',
+        ]);
+        $request->setBody(json_encode($data));
+
+        return $this->request($request)->status;
     }
 
     private function requestFreeBusy($data) {

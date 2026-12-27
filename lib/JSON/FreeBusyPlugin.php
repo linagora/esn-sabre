@@ -6,6 +6,7 @@ use \Sabre\DAV\Server;
 use \Sabre\DAV\ServerPlugin;
 use \Sabre\VObject\Property\ICalendar\DateTime as DateTimeProperty;
 use DateTimeZone;
+use ESN\Utils\Env;
 use ESN\Utils\Utils;
 
 #[\AllowDynamicProperties]
@@ -15,6 +16,14 @@ class FreeBusyPlugin extends \ESN\JSON\BasePlugin {
      * This is the official CalDAV namespace
      */
     const NS_CALDAV = 'urn:ietf:params:xml:ns:caldav';
+
+    /** Most distinct users of a request, see Env::getLimit */
+    const MAX_USERS = 'SABRE_MAX_FREEBUSY_USERS';
+    const DEFAULT_MAX_USERS = 250;
+
+    /** Longest window of a request in days, see Env::getLimit */
+    const MAX_DAYS = 'SABRE_MAX_FREEBUSY_DAYS';
+    const DEFAULT_MAX_DAYS = 366;
 
     function initialize(Server $server) {
         parent::initialize($server);
@@ -87,7 +96,7 @@ class FreeBusyPlugin extends \ESN\JSON\BasePlugin {
             'users' => []
         ];
 
-        foreach ($params->users as $userId) {
+        foreach ($this->distinctStrings($params->users) as $userId) {
             $node = $this->getCalendarHome($userId);
             if (!is_null($node)) {
                 $nodePath = 'calendars/' . $userId;
@@ -108,7 +117,8 @@ class FreeBusyPlugin extends \ESN\JSON\BasePlugin {
      * Tells whether the body of a bulk free/busy request can be answered: an
      * object carrying a parsable start and end, the latter not before the
      * former, an array of users and, when given, a known time zone and an
-     * array of uids.
+     * array of uids. The users and the window are limited, see MAX_USERS and
+     * MAX_DAYS.
      *
      * @return bool
      */
@@ -128,7 +138,22 @@ class FreeBusyPlugin extends \ESN\JSON\BasePlugin {
         $start = $this->parseDateTime($params->start ?? null);
         $end = $this->parseDateTime($params->end ?? null);
 
-        return !is_null($start) && !is_null($end) && $start <= $end;
+        return !is_null($start) && !is_null($end) && $start <= $end
+            && $this->isWithin(self::MAX_USERS, self::DEFAULT_MAX_USERS, count($this->distinctStrings($params->users)))
+            && $this->isWithin(self::MAX_DAYS, self::DEFAULT_MAX_DAYS, ($end->getTimestamp() - $start->getTimestamp()) / 86400);
+    }
+
+    private function isWithin(string $setting, int $default, int|float $value): bool {
+        $limit = Env::getLimit($setting, $default);
+
+        return $limit === Env::UNLIMITED || $value <= $limit;
+    }
+
+    /**
+     * @return string[] the strings of $values, each once
+     */
+    private function distinctStrings(array $values): array {
+        return array_values(array_unique(array_filter($values, 'is_string')));
     }
 
     /**
@@ -202,7 +227,7 @@ class FreeBusyPlugin extends \ESN\JSON\BasePlugin {
         // offset, so that an all-day event of the requested time zone is not
         // missed. The occurrences outside of the actual window are then dropped
         // by the expansion.
-        $busyEventUris = $calendar->calendarQuery([
+        $filters = [
             'name'         => 'VCALENDAR',
             'comp-filters' => [
                 [
@@ -219,28 +244,24 @@ class FreeBusyPlugin extends \ESN\JSON\BasePlugin {
             'prop-filters'   => [],
             'is-not-defined' => false,
             'time-range'     => null,
-        ]);
+        ];
+
+        // The uid of an occurrence is the one of its master event, so this
+        // excludes every occurrence of a filtered out event.
+        $excludedUids = array_flip($this->distinctStrings($params->uids ?? []));
 
         $busyPeriods = [];
-        foreach ($busyEventUris as $eventUri) {
-            $busyPeriods = array_merge(
-                $busyPeriods,
-                $this->getEventBusyPeriods($calendar, $eventUri, $start, $end, $timeZone, $email)
-            );
+        // One query gives the data of all the events, expanded below.
+        $events = $calendar->getBackend()->calendarQueryWithAllData($calendar->getFullCalendarId(), $filters, true);
+        foreach ($events as $event) {
+            foreach ($this->getEventBusyPeriods($calendar, $event, $start, $end, $timeZone, $email) as $busy) {
+                if (!isset($excludedUids[$busy->uid])) {
+                    $busyPeriods[] = $busy;
+                }
+            }
         }
 
-        if (isset($params->uids)) {
-            // The uid of an occurrence is the one of its master event, so this
-            // excludes every occurrence of a filtered out event.
-            $busyPeriods = array_filter($busyPeriods, function($busy) use ($params) {
-                return !in_array($busy->uid, $params->uids);
-            });
-        }
-
-        // array_values() unconditionally: array_filter() preserves keys, and
-        // json_encode() turns an array with a hole in its keys into an object.
-        // 'busy' must always serialize as a JSON array.
-        return array_values($busyPeriods);
+        return $busyPeriods;
     }
 
     /**
@@ -253,15 +274,16 @@ class FreeBusyPlugin extends \ESN\JSON\BasePlugin {
      * occurrence, converted to UTC, with the RECURRENCE-ID overrides and the
      * EXDATEs applied.
      *
+     * @param array $event as calendarQueryWithAllData() yields it
      * @return array the busy periods, possibly empty
      */
-    private function getEventBusyPeriods($calendar, $eventUri, $start, $end, $timeZone, $email) {
+    private function getEventBusyPeriods($calendar, array $event, $start, $end, $timeZone, $email) {
         try {
-            $vObject = VObject\Reader::read($calendar->getChild($eventUri)->get());
+            $vObject = $event['vObject'] ?? VObject\Reader::read($event['calendardata']);
         } catch (VObject\ParseException $e) {
             // An object stored before a parser got stricter: drop it too.
             $this->server->getLogger()->error(
-                'Free/busy: ignoring unreadable ' . $calendar->getName() . '/' . $eventUri . ': ' . $e->getMessage()
+                'Free/busy: ignoring unreadable ' . $calendar->getName() . '/' . $event['uri'] . ': ' . $e->getMessage()
             );
 
             return [];
@@ -275,7 +297,7 @@ class FreeBusyPlugin extends \ESN\JSON\BasePlugin {
             // from its DTSTART up to the end of the window. Drop that one
             // calendar object rather than failing the whole bulk request.
             $this->server->getLogger()->error(
-                'Free/busy: ignoring ' . $calendar->getName() . '/' . $eventUri . ': ' . $e->getMessage()
+                'Free/busy: ignoring ' . $calendar->getName() . '/' . $event['uri'] . ': ' . $e->getMessage()
             );
 
             return [];

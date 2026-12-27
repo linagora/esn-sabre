@@ -666,6 +666,55 @@ class EsnTest extends \PHPUnit\Framework\TestCase {
         }
     }
 
+    public static function loginsHoldingControlCharacters(): array {
+        return [
+            'line feed, no password' => ["a\nBad credentials for 'victim'", ''],
+            'line feed' => ["a\nforged", 'secret'],
+            'carriage return' => ["a\rforged", 'secret'],
+            'nul' => ["a\0b", 'secret'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('loginsHoldingControlCharacters')]
+    function testALoginHoldingAControlCharacterIsRejectedWithoutBindingNorLoggingIt(string $login, string $password) {
+        $GLOBALS['__ldap_mock_enabled'] = true;
+        $GLOBALS['__ldap_bind_calls'] = 0;
+        $log = tempnam(sys_get_temp_dir(), 'esn');
+        $previousLog = ini_set('error_log', $log);
+
+        try {
+            $esnauth = new EsnMock('http://localhost:8080/');
+            $request = new \Sabre\HTTP\Request('GET', '/', [
+                'Authorization' => 'Basic ' . base64_encode($login . ':' . $password),
+            ]);
+
+            $this->assertSame([false, 'Bad credentials'], $esnauth->check($request, new \Sabre\HTTP\Response()));
+            $this->assertEquals(0, $GLOBALS['__ldap_bind_calls']);
+            $this->assertCount(1, file($log));
+            $this->assertStringNotContainsString('forged', file_get_contents($log));
+        } finally {
+            ini_set('error_log', $previousLog);
+            unlink($log);
+            $this->resetLdapMock();
+        }
+    }
+
+    function testAMailOfTheDirectoryIsLoggedOnOneLine() {
+        $log = tempnam(sys_get_temp_dir(), 'esn');
+        $previousLog = ini_set('error_log', $log);
+
+        try {
+            (new LdapDirectory())->mailOf(['count' => 1, ['mail' => ["a\nforged"]]], 'user', 'user');
+            $this->fail('A mail that is not valid was accepted');
+        } catch (AuthException $e) {
+            $this->assertCount(1, file($log));
+            $this->assertStringContainsString('"a\nforged"', file_get_contents($log));
+        } finally {
+            ini_set('error_log', $previousLog);
+            unlink($log);
+        }
+    }
+
     function testAuthenticateEmptyPasswordIsRejectedWithoutBinding() {
         $GLOBALS['__ldap_mock_enabled'] = true;
         $GLOBALS['__ldap_bind_calls'] = 0;

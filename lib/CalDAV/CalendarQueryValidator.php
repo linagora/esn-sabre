@@ -6,6 +6,7 @@ use DateTimeImmutable;
 use Sabre\VObject;
 use Sabre\VObject\Component\VAlarm;
 use Sabre\VObject\Component\VEvent;
+use Sabre\VObject\Property\ICalendar\DateTime as DateTimeProperty;
 
 /**
  * Sabre's calendar-query validator, with the VALARM time-range on a recurring
@@ -238,6 +239,11 @@ class CalendarQueryValidator extends \Sabre\CalDAV\CalendarQueryValidator {
     private function lengthSeconds(VEvent $event) {
         if (!isset($event->DTSTART)) {
             return 0;
+        }
+        foreach ([$event->DTSTART, $event->DTEND] as $date) {
+            if ($date !== null && !$date instanceof DateTimeProperty) {
+                throw new VObject\InvalidDataException($date->name . ' must be a date or date-time value');
+            }
         }
         if (isset($event->DTEND)) {
             return max(0, $event->DTEND->getDateTime()->getTimestamp() - $event->DTSTART->getDateTime()->getTimestamp());

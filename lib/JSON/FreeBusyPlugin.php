@@ -4,6 +4,7 @@ namespace ESN\JSON;
 use \Sabre\VObject;
 use \Sabre\DAV\Server;
 use \Sabre\DAV\ServerPlugin;
+use \Sabre\VObject\Property\ICalendar\DateTime as DateTimeProperty;
 use DateTimeZone;
 use ESN\Utils\Utils;
 
@@ -284,7 +285,7 @@ class FreeBusyPlugin extends \ESN\JSON\BasePlugin {
         foreach ($expandedVObject->select('VEVENT') as $vevent) {
             // Both checks are per occurrence: an override may carry a different
             // PARTSTAT, TRANSP or STATUS than its master event.
-            if ($this->doesNotOccupyTime($vevent)) {
+            if (!$this->hasDates($vevent) || $this->doesNotOccupyTime($vevent)) {
                 continue;
             }
 
@@ -296,6 +297,17 @@ class FreeBusyPlugin extends \ESN\JSON\BasePlugin {
         }
 
         return $busyPeriods;
+    }
+
+    /**
+     * Tells whether the dates of an occurrence can be read: an event stored before they were
+     * checked on write may hold another type of value (VALUE=TEXT, VALUE=PERIOD).
+     *
+     * @return bool
+     */
+    private function hasDates($vevent) {
+        return $vevent->DTSTART instanceof DateTimeProperty
+            && (!isset($vevent->DTEND) || $vevent->DTEND instanceof DateTimeProperty);
     }
 
     /**

@@ -919,6 +919,34 @@ END:VCALENDAR
         );
     }
 
+    public static function datesThatAreNotDates(): array {
+        return [
+            'text start' => ["DTSTART;VALUE=TEXT:20270101T120000Z\nDTEND:20270101T130000Z"],
+            'text end' => ["DTSTART:20270101T120000Z\nDTEND;VALUE=TEXT:20270101T130000Z"],
+            'period start' => ["DTSTART;VALUE=PERIOD:20270101T120000Z/PT1H"],
+            'period end' => ["DTSTART:20270101T120000Z\nDTEND;VALUE=PERIOD:20270101T120000Z/PT1H"],
+        ];
+    }
+
+    #[DataProvider('datesThatAreNotDates')]
+    function testFreeBusyShouldSkipAStoredEventWhoseDatesAreNotDates(string $dates) {
+        $event = fn($uid, $dates) => "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:$uid\nDTSTAMP:20261101T000000Z\n$dates\nEND:VEVENT\nEND:VCALENDAR\n";
+        foreach (['typed', 'single-meeting'] as $uid) {
+            $this->caldavBackend->createCalendarObject($this->cal['id'], $uid . '.ics', $event($uid, "DTSTART:20270101T100000Z\nDTEND:20270101T110000Z"));
+        }
+        // Stored before the types of the dates were checked on write
+        $this->sabredb->calendarobjects->updateOne(['uri' => 'typed.ics'], ['$set' => ['calendardata' => $event('typed', $dates)]]);
+
+        $this->assertEquals(
+            [(object) ['uid' => 'single-meeting', 'start' => '20270101T100000Z', 'end' => '20270101T110000Z']],
+            $this->requestFreeBusy([
+                'start' => '20261231T000000Z',
+                'end' => '20270102T000000Z',
+                'users' => [self::USER1_ID]
+            ])->users[0]->calendars[0]->busy
+        );
+    }
+
     private function requestFreeBusy($data) {
         $request = \Sabre\HTTP\Sapi::createFromServerArray(array(
             'REQUEST_METHOD'    => 'POST',

@@ -730,9 +730,7 @@ class Plugin extends \ESN\JSON\BasePlugin {
             if (!ContactFilters::isSearchLongEnough($search)) {
                 return [200, $this->contactsResult($request, $nodePath, $node, [])];
             }
-            $filters = [
-                'search' => $search
-            ];
+            $filters['search'] = $search;
         }
 
         $cards = $node->getChildren($offset, $limit, $sort, $filters);

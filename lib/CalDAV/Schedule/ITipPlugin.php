@@ -219,6 +219,11 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
         foreach (['uid', 'sender', 'recipient', 'ical'] as $key) {
             $this->assertNonEmptyString($payload, $key);
         }
+        foreach (['sender', 'recipient'] as $key) {
+            if (preg_match('/[\x00-\x1F\x7F]/', $payload->{$key})) {
+                throw new BadRequest($key . ' must not hold control characters');
+            }
+        }
         if (isset($payload->method) && !in_array($payload->method, self::SUPPORTED_METHODS, true)) {
             throw new BadRequest('method must be one of ' . implode(', ', self::SUPPORTED_METHODS));
         }
@@ -256,8 +261,21 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
         if (!$document->select('VEVENT')) {
             throw new BadRequest('ical must hold a VEVENT');
         }
+        $this->assertAddressesAreProperties($document);
 
         return $document;
+    }
+
+    // "BEGIN:ORGANIZER" is read as a component, which has no value.
+    private function assertAddressesAreProperties(VObject\Component\VCalendar $vcalendar): void
+    {
+        foreach ($vcalendar->select('VEVENT') as $event) {
+            foreach (array_merge($event->select('ORGANIZER'), $event->select('ATTENDEE')) as $address) {
+                if (!$address instanceof VObject\Property) {
+                    throw new BadRequest($address->name . ' must be a property');
+                }
+            }
+        }
     }
 
     // The stored copy is looked up by the payload uid, while the broker merges every component

@@ -66,7 +66,7 @@ class HttpPublisher implements Publisher {
             $status = curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
             if ($status !== 202) {
                 // A 400 names the lines that were not published, the others were
-                error_log('HttpPublisher: Failed to publish some of ' . $count . ' messages: HTTP ' . $status . ' ' . substr((string) $response, 0, 1000));
+                error_log('HttpPublisher: Failed to publish some of ' . $count . ' messages: HTTP ' . $status . ' ' . \ESN\Utils\Utils::quoted(substr((string) $response, 0, 1000)));
             }
         }
         curl_close($handle);

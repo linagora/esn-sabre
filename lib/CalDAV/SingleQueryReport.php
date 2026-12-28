@@ -70,7 +70,7 @@ class SingleQueryReport {
                 } catch (\Sabre\VObject\ParseException $e) {
                     // An object stored before a parser got stricter must not
                     // fail the whole REPORT of its calendar. Log it and leave it out.
-                    error_log('SingleQueryReport: skipping unreadable calendar object ' . $object['uri'] . ': ' . $e->getMessage());
+                    error_log('SingleQueryReport: skipping unreadable calendar object ' . \ESN\Utils\Utils::quoted($object['uri']) . ': ' . \ESN\Utils\Utils::quoted($e->getMessage()));
                     continue;
                 }
             }

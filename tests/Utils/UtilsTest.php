@@ -199,6 +199,33 @@ ICS;
         $this->assertNull($result);
     }
 
+    private function logOf(callable $call): string {
+        $log = tempnam(sys_get_temp_dir(), 'esn');
+        $previousLog = ini_set('error_log', $log);
+        try {
+            $call();
+            return file_get_contents($log);
+        } finally {
+            ini_set('error_log', $previousLog);
+            unlink($log);
+        }
+    }
+
+    function testAnAddressWithoutPrincipalIsLoggedOnOneLine() {
+        $log = $this->logOf(fn() => $this->assertNull(Utils::getPrincipalByUri("mailto:a\r\nforged@example.com", $this->server)));
+
+        $this->assertSame(1, substr_count($log, "\n"));
+        $this->assertStringContainsString('3.7;Could not find principal for "mailto:a\r\nforged@example.com".', $log);
+    }
+
+    function testAnEventThatIsNotFoundIsLoggedOnOneLine() {
+        $log = $this->logOf(fn() => $this->assertNull(Utils::getEventObjectFromAnotherPrincipalHome(
+            'principals/users/54b64eadf6d7d8e41d263e0f', "a\nforged", 'REQUEST', $this->server)));
+
+        $this->assertSame(1, substr_count($log, "\n"));
+        $this->assertStringContainsString('5.0;Event "a\nforged" not found in home ', $log);
+    }
+
     /**
      * Test for issue #43 - Non-standard timezone IDs from Microsoft Exchange
      *

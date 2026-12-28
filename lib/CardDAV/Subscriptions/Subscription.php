@@ -228,7 +228,7 @@ class Subscription extends Collection implements ISubscription, IAddressBook, IS
         // Not getAddressBooksForUser: it would provision default address books for the source owner, a team included
         $addressbook = $this->carddavBackend->getAddressBook($this->sourceOwnerPrincipalUri, $source->uri);
         if (!$addressbook) {
-            error_log("Source address book not found for subscription: " . $this->subscriptionInfo['{http://open-paas.org/contacts}source']);
+            error_log("Source address book not found for subscription: " . \ESN\Utils\Utils::quoted($this->subscriptionInfo['{http://open-paas.org/contacts}source']));
         }
 
         return $addressbook;

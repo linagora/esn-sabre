@@ -864,8 +864,8 @@ class EventRealTimePlugin extends \ESN\Publisher\RealTimePlugin {
             $stored = VObjectCachePlugin::cacheFor($this->server)->read($resourceEventIcs);
         } catch (\Throwable $e) {
             // The vobject fork also throws Error or TypeError on some unparsable data: publish no status
-            error_log('EventRealTimePlugin: could not parse the stored copy of resource reply ' . $iTipMessage->uid
-                . ': ' . get_class($e) . ': ' . $e->getMessage());
+            error_log('EventRealTimePlugin: could not parse the stored copy of resource reply ' . \ESN\Utils\Utils::quoted($iTipMessage->uid)
+                . ': ' . get_class($e) . ': ' . \ESN\Utils\Utils::quoted($e->getMessage()));
             return null;
         }
         $replied = reset($vevents);

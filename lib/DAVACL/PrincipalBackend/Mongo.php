@@ -582,7 +582,7 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
         )->toArray();
 
         if (count($users) > 1) {
-            error_log("getAuthTenantByPrimaryEmail: several users have '$email' as primary address");
+            error_log('getAuthTenantByPrimaryEmail: several users have ' . \ESN\Utils\Utils::quoted($email) . ' as primary address');
             return null;
         }
         return empty($users) ? null : $this->authTenantInMailDomain($users[0], $email, TenantType::User);
@@ -632,7 +632,7 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
             [ 'projection' => [ '_id' => 1 ] ]
         );
         if (!$domain) {
-            error_log("provisionUser: no domain '$domainName' found, cannot auto-provision '$email'");
+            error_log('provisionUser: no domain ' . \ESN\Utils\Utils::quoted($domainName) . ' found, cannot auto-provision ' . \ESN\Utils\Utils::quoted($email));
             return null;
         }
         $domainObjectId = $domain['_id'];
@@ -658,7 +658,7 @@ class Mongo extends \Sabre\DAVACL\PrincipalBackend\AbstractBackend implements Ba
             $this->db->users->insertOne($document);
         } catch (\MongoDB\Driver\Exception\BulkWriteException $e) {
             // A concurrent request likely provisioned the same user; re-read it.
-            error_log("provisionUser: concurrent insert for '$email', re-reading: " . $e->getMessage());
+            error_log('provisionUser: concurrent insert for ' . \ESN\Utils\Utils::quoted($email) . ', re-reading: ' . $e->getMessage());
             return $this->getAuthTenantByEmail($email, $tenantType);
         }
 

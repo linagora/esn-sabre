@@ -563,7 +563,7 @@ class AMQPSchedulePlugin extends Plugin {
         try {
             $json = json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
-            error_log('Could not encode iTIP local delivery for ' . ($payload['uid'] ?? '?') . ': ' . $e->getMessage());
+            error_log('Could not encode iTIP local delivery for ' . \ESN\Utils\Utils::quoted($payload['uid'] ?? '?') . ': ' . $e->getMessage());
             return;
         }
 

@@ -116,19 +116,19 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
     private function validateResponseIdentity($user, $tenant) {
         if (isset($user->domain)) {
             if (!is_string($user->domain) || !filter_var($user->domain, FILTER_VALIDATE_DOMAIN)) {
-                error_log("decodeResponse: invalid domain " . json_encode($user->domain) . " for user '$user->_id'");
+                error_log("decodeResponse: invalid domain " . json_encode($user->domain) . " for user " . \ESN\Utils\Utils::quoted($user->_id));
                 throw new AuthException('decodeResponse(): invalid domain');
             }
             return $tenant;
         }
         if (isset($user->email)) {
             if (!is_string($user->email) || !filter_var($user->email, FILTER_VALIDATE_EMAIL)) {
-                error_log("decodeResponse: invalid email " . json_encode($user->email) . " for user '$user->_id'");
+                error_log("decodeResponse: invalid email " . json_encode($user->email) . " for user " . \ESN\Utils\Utils::quoted($user->_id));
                 throw new AuthException('decodeResponse(): no user found');
             }
             return $tenant;
         }
-        error_log("decodeResponse: no email and no domain property for user '$user->_id'");
+        error_log("decodeResponse: no email and no domain property for user " . \ESN\Utils\Utils::quoted($user->_id));
         throw new AuthException('decodeResponse(): no email and domain property');
     }
 
@@ -156,7 +156,7 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
         if($tenant)
             return $tenant;
 
-        error_log('User not found for email: ' . LdapDirectory::quoted($impersonationResult));
+        error_log('User not found for email: ' . \ESN\Utils\Utils::quoted($impersonationResult));
         throw new AuthException("User not found");
     }
 
@@ -182,7 +182,7 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
         # part (`r&d@example.com`, RFC 5322) is a plain address.
         $at = strpos($user, '@');
         if (($at !== false && strpos($user, '&', $at) !== false) || $this->hasAdminImpersonationPrefix($user)) {
-            error_log('Bad credentials for ' . LdapDirectory::quoted($user) . ": '&' is reserved to admin impersonation");
+            error_log('Bad credentials for ' . \ESN\Utils\Utils::quoted($user) . ": '&' is reserved to admin impersonation");
             throw new AuthException("Bad credentials");
         }
 
@@ -204,7 +204,7 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
         # A simple bind with an empty password is an unauthenticated bind
         # (RFC 4513 5.1.2) that many directories accept: never send it.
         if ((string) $password === '') {
-            error_log('Bad credentials for ' . LdapDirectory::quoted($user) . ': empty password');
+            error_log('Bad credentials for ' . \ESN\Utils\Utils::quoted($user) . ': empty password');
             throw new AuthException("Bad credentials");
         }
 
@@ -227,10 +227,10 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
                 $code = ldap_errno($ldapCon);
                 $msg  = ldap_error($ldapCon);
                 if ($this->directory->isUnavailableError($code)) {
-                    error_log('LDAP unavailable while binding ' . LdapDirectory::quoted($user) . ": [$code] '$msg'");
+                    error_log('LDAP unavailable while binding ' . \ESN\Utils\Utils::quoted($user) . ": [$code] '$msg'");
                     throw new LdapUnavailableException('LDAP server unavailable');
                 }
-                error_log('Bad credentials for ' . LdapDirectory::quoted($user) . ". LDAP bind failed: [$code] '$msg'");
+                error_log('Bad credentials for ' . \ESN\Utils\Utils::quoted($user) . ". LDAP bind failed: [$code] '$msg'");
                 throw new AuthException("Bad credentials");
             }
 
@@ -256,7 +256,7 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
             $tenant = $this->autoProvisionUser($mail);
         }
         if (!$tenant) {
-            error_log('User not found for email: ' . LdapDirectory::quoted($mail));
+            error_log('User not found for email: ' . \ESN\Utils\Utils::quoted($mail));
             throw new  AuthException("User not found");
         }
         return $tenant;
@@ -280,7 +280,7 @@ class Esn implements \Sabre\DAV\Auth\Backend\BackendInterface {
 
         $entry = $this->findLdapEntryByEmail($email);
         if ($entry === null) {
-            error_log('autoProvisionUser: no LDAP entry for ' . LdapDirectory::quoted($email) . ", skipping auto-provision");
+            error_log('autoProvisionUser: no LDAP entry for ' . \ESN\Utils\Utils::quoted($email) . ", skipping auto-provision");
             return null;
         }
 

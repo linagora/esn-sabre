@@ -332,7 +332,7 @@ class CalendarDataNormalizer {
      */
     private function openEndedFallback($component, \Throwable $e) {
         error_log('CalendarDataNormalizer: could not expand recurrence for UID '
-            . (string) $component->UID . ', falling back to open-ended: ' . $e->getMessage());
+            . \ESN\Utils\Utils::quoted((string) $component->UID) . ', falling back to open-ended: ' . \ESN\Utils\Utils::quoted($e->getMessage()));
 
         return self::openEnd();
     }

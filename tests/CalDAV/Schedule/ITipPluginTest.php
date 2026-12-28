@@ -355,6 +355,30 @@ END:VCALENDAR'
         $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), 'ical must hold a VEVENT');
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['sender'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['recipient'])]
+    function testITipShouldReturn400IfAnAddressHoldsAControlCharacter(string $key)
+    {
+        $this->iTipRequestData[$key] = "a@example.com\nforged";
+
+        $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), $key . ' must not hold control characters');
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['ORGANIZER'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['ATTENDEE'])]
+    function testITipShouldReturn400IfAnAddressIsAComponent(string $name)
+    {
+        $uid = $this->iTipRequestData['uid'];
+        $event = "BEGIN:VEVENT\nUID:$uid\nDTSTART:20260105T100000Z\n";
+        $component = "BEGIN:$name\nEND:$name\n";
+        $override = $event . "RECURRENCE-ID:20260106T100000Z\n";
+
+        foreach ([$event . $component . "END:VEVENT\n", $event . "END:VEVENT\n" . $override . $component . "END:VEVENT\n"] as $events) {
+            $this->iTipRequestData['ical'] = "BEGIN:VCALENDAR\nVERSION:2.0\n" . $events . 'END:VCALENDAR';
+            $this->assertRawBodyIsRejected(json_encode($this->iTipRequestData), $name . ' must be a property');
+        }
+    }
+
     function testITipShouldEmitITipIfMethodeNotCounter()
     {
         $iTipCalled = false;

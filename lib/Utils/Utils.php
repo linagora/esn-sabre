@@ -94,6 +94,13 @@ class Utils {
         return strpos($principal, '/users/') !== false;
     }
 
+    /**
+     * A value written by a client or read from another system, on one line of the log whatever it holds.
+     */
+    static function quoted($value): string {
+        return json_encode((string) $value, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
     static function getPrincipalByUri($uri, \Sabre\DAV\Server $server) {
         // Issue #242: Handle null or empty URI to prevent TypeError in substr()
         if ($uri === null || $uri === '') {
@@ -110,7 +117,7 @@ class Utils {
 
         $principalUri = $aclPlugin->getPrincipalByUri(self::normalizeCalendarLookupUri($uri));
         if (!$principalUri) {
-            error_log("3.7;Could not find principal for $uri.");
+            error_log('3.7;Could not find principal for ' . self::quoted($uri) . '.');
 
             return;
         }
@@ -172,7 +179,7 @@ class Utils {
         $eventPath = $home->getCalendarObjectByUID($eventUid);
 
         if (!$eventPath) {
-            error_log("5.0;Event $eventUid not found in home $homePath.");
+            error_log('5.0;Event ' . self::quoted($eventUid) . ' not found in home ' . self::quoted($homePath) . '.');
             return;
         }
 

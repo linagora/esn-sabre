@@ -130,7 +130,7 @@ class FreeBusyQueryReport {
             try {
                 $result[] = Reader::read($event);
             } catch (\Sabre\VObject\ParseException $e) {
-                error_log('FreeBusyQueryReport: skipping unreadable calendar object: ' . $e->getMessage());
+                error_log('FreeBusyQueryReport: skipping unreadable calendar object: ' . \ESN\Utils\Utils::quoted($e->getMessage()));
             }
         }
 

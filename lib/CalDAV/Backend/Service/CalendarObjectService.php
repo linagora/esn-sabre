@@ -490,7 +490,7 @@ class CalendarObjectService {
                 // An object stored before a parser got stricter, such as one
                 // nesting components deeper than vobject now reads: it must not
                 // fail the whole query of its calendar. Log it and leave it out.
-                error_log('CalendarObjectService: skipping unreadable calendar object ' . $row['uri'] . ': ' . $e->getMessage());
+                error_log('CalendarObjectService: skipping unreadable calendar object ' . \ESN\Utils\Utils::quoted($row['uri']) . ': ' . \ESN\Utils\Utils::quoted($e->getMessage()));
                 return null;
             }
 
@@ -536,7 +536,7 @@ class CalendarObjectService {
             // must not make the whole time-range REPORT fail with a 500. We log it and filter the
             // broken object out of the result instead of crashing.
             error_log('CalendarObjectService: skipping malformed calendar object during filtering: '
-                . $e->getMessage());
+                . \ESN\Utils\Utils::quoted($e->getMessage()));
 
             return false;
         }

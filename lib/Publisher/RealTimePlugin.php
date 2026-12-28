@@ -121,6 +121,6 @@ abstract class RealTimePlugin extends ServerPlugin {
         // serialized must not crash the request that triggered the notification. The event
         // has already been persisted; we log and skip its realtime message.
         error_log('RealTimePlugin: skipping realtime message on topic ' . $message['topic']
-            . ' due to serialization error: ' . $e->getMessage());
+            . ' due to serialization error: ' . \ESN\Utils\Utils::quoted($e->getMessage()));
     }
 }

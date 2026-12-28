@@ -701,7 +701,7 @@ class CalendarObjectHandler {
         // Be lenient on read: a single malformed event (e.g. an invalid RRULE UNTIL value)
         // must not make the whole report fail. Log it and filter it out of the result.
         error_log('CalendarObjectHandler: skipping malformed calendar object during expansion: '
-            . $exception->getMessage());
+            . \ESN\Utils\Utils::quoted($exception->getMessage()));
     }
 
     private function buildMultipleDAVItemsResponse($baseUri, $parentNodePath, $propertyList, $syncToken) {

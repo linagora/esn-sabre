@@ -56,7 +56,7 @@ class ICSExportPlugin extends \Sabre\CalDAV\ICSExportPlugin {
                 // An object stored before a parser got stricter, such as one
                 // nesting components deeper than vobject now reads: it must not
                 // fail the export of its whole calendar. Log it and leave it out.
-                error_log('ICSExportPlugin: skipping unreadable calendar object ' . $key . ': ' . $e->getMessage());
+                error_log('ICSExportPlugin: skipping unreadable calendar object ' . \ESN\Utils\Utils::quoted($key) . ': ' . \ESN\Utils\Utils::quoted($e->getMessage()));
                 continue;
             }
 

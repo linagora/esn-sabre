@@ -92,13 +92,13 @@ class Report {
             try {
                 $result[] = $this->renderBatchedProperties($properties, $report, $needsJson, $calendarTimeZone);
             } catch (RecurrenceExpansionLimitExceeded | InvalidStoredRecurrence $e) {
-                error_log('Report: calendar object that cannot be expanded in a multiget: ' . $e->getMessage());
+                error_log('Report: calendar object that cannot be expanded in a multiget: ' . \ESN\Utils\Utils::quoted($e->getMessage()));
                 unset($properties[200][$calendarDataProp]);
                 $properties[$e->getHTTPCode()][$calendarDataProp] = null;
                 $result[] = $properties;
             } catch (\Sabre\VObject\ParseException $e) {
                 // Nor one stored before a parser got stricter.
-                error_log('Report: unreadable calendar object ' . $uri . ' in a multiget: ' . $e->getMessage());
+                error_log('Report: unreadable calendar object ' . \ESN\Utils\Utils::quoted($uri) . ' in a multiget: ' . \ESN\Utils\Utils::quoted($e->getMessage()));
                 unset($properties[200][$calendarDataProp]);
                 $properties[422][$calendarDataProp] = null;
                 $result[] = $properties;
@@ -217,10 +217,10 @@ class Report {
             } catch (RecurrenceExpansionLimitExceeded | InvalidStoredRecurrence $e) {
                 // As the JSON API does: one object that cannot be expanded must
                 // not make the whole calendar fail. Log it and leave it out.
-                error_log('Report: skipping calendar object that cannot be expanded: ' . $e->getMessage());
+                error_log('Report: skipping calendar object that cannot be expanded: ' . \ESN\Utils\Utils::quoted($e->getMessage()));
             } catch (\Sabre\VObject\ParseException $e) {
                 // Nor one stored before a parser got stricter.
-                error_log('Report: skipping unreadable calendar object ' . $properties['href'] . ': ' . $e->getMessage());
+                error_log('Report: skipping unreadable calendar object ' . \ESN\Utils\Utils::quoted($properties['href']) . ': ' . \ESN\Utils\Utils::quoted($e->getMessage()));
             }
         }
 

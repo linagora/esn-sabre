@@ -770,6 +770,21 @@ class PluginTest extends PluginTestBase {
         $this->assertSame([], $this->searchedCards($response));
     }
 
+    function testSearchKeepsTheModifiedBeforeFilter() {
+        $this->addEmailsToContacts();
+        // card2, card3 and card4 match the search, only card2 was last modified before the date
+        $this->sabredb->cards->updateMany([], ['$set' => ['lastmodified' => 1800000000]]);
+        $this->sabredb->cards->updateMany(['uri' => 'card2'], ['$set' => ['lastmodified' => 1600000000]]);
+
+        $response = $this->searchContacts('search=example.org');
+        $this->assertSame(200, $response->status);
+        $this->assertEqualsCanonicalizing(['card2', 'card3', 'card4'], $this->searchedCards($response));
+
+        $response = $this->searchContacts('search=example.org&modifiedBefore=1700000000');
+        $this->assertSame(200, $response->status);
+        $this->assertSame(['card2'], $this->searchedCards($response));
+    }
+
     function testSearchWithRegexMetacharactersIsNotAnError() {
         foreach (['(p', '[abc', '\\', '*abc', '(a+)+$'] as $search) {
             $response = $this->searchContacts('search=' . urlencode($search));

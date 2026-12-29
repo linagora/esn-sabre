@@ -4197,6 +4197,7 @@ END:VCALENDAR
             'empty end' => ['20150227T000000Z', ''],
             'number' => [20150227, '20150302T000000Z'],
             'array' => ['20150227T000000Z', ['20150302T000000Z']],
+            'end before the start' => ['20150302T000000Z', '20150227T000000Z'],
         ];
     }
 
@@ -4236,5 +4237,15 @@ END:VCALENDAR
             ['type' => 'free-busy-query', 'match' => ['start' => $start, 'end' => $end]]);
 
         $this->assertEquals(400, $response->status);
+    }
+
+    function testCalendarTimeRangeReportAcceptsAnEndEqualToTheStart() {
+        $this->authBackend->setPrincipal('principals/users/54b64eadf6d7d8e41d263e0c');
+
+        $response = $this->jsonReport('/calendars/54b64eadf6d7d8e41d263e0c/events.json',
+            ['match' => ['start' => '20130401T003000Z', 'end' => '20130401T003000Z']]);
+
+        $this->assertEquals(200, $response->status);
+        $this->assertCount(1, json_decode($response->getBodyAsString())->_embedded->{'dav:item'});
     }
 }

@@ -21,6 +21,9 @@ class TimeRange {
      * 20150101T250000Z): such a value is a client error, never a reason
      * to answer 500 nor to be rolled over to another day.
      *
+     * An end before the start is a client error too. An end equal to the
+     * start is accepted, as on the bulk free/busy route.
+     *
      * @param mixed $jsonData decoded JSON body
      * @return \DateTimeImmutable[]|null
      */
@@ -32,7 +35,7 @@ class TimeRange {
         $start = self::parse($jsonData->match->start ?? null);
         $end = self::parse($jsonData->match->end ?? null);
 
-        return $start === null || $end === null ? null : [$start, $end];
+        return $start === null || $end === null || $end < $start ? null : [$start, $end];
     }
 
     /**

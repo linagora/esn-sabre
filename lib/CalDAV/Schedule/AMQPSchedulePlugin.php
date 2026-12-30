@@ -488,8 +488,13 @@ class AMQPSchedulePlugin extends Plugin {
         // goes on to use this very object as $sourceCalendar.
         $vCal = $this->vObjectCache()->read($ics);
 
+        $vevents = $vCal->select('VEVENT');
+        if (!$vevents) {
+            return null; // No event (a task, a journal): nothing to resolve.
+        }
+
         $hasMaster = false;
-        foreach ($vCal->VEVENT as $vevent) {
+        foreach ($vevents as $vevent) {
             if (!isset($vevent->{'RECURRENCE-ID'})) {
                 $hasMaster = true;
                 break;

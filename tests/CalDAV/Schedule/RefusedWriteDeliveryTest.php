@@ -34,6 +34,15 @@ class RefusedWriteDeliveryTest extends \ESN\DAV\ServerMock {
         };
         $this->server->on('beforeCreateFile', $refuse, 1000);
         $this->server->on('beforeUnbind', $refuse, 1000);
+        // As esn.php does: a PHP warning becomes an ErrorException, answered with a 500.
+        set_error_handler(function ($errno, $errstr, $errfile, $errline) {
+            throw new \ErrorException($errstr, 0, $errno, $errfile, $errline);
+        });
+    }
+
+    function tearDown(): void {
+        restore_error_handler();
+        parent::tearDown();
     }
 
     function testRefusedCreationIsNeverPublished() {
@@ -60,13 +69,47 @@ class RefusedWriteDeliveryTest extends \ESN\DAV\ServerMock {
         $this->assertSame(['CANCEL deleted'], $this->publisher->deliveries);
     }
 
-    private function send(string $method, string $uid): int {
+    function testDeletionOfATaskSucceedsAndIsNotPublished() {
+        $this->assertSame(201, $this->send('PUT', 'task', $this->withoutEvent('VTODO', 'task')));
+
+        $this->assertSame(204, $this->send('DELETE', 'task'));
+
+        $this->assertNull($this->caldavBackend->getCalendarObject($this->cal['id'], 'task.ics'));
+        $this->assertSame([], $this->publisher->deliveries);
+    }
+
+    function testDeletionOfAJournalSucceedsAndIsNotPublished() {
+        // Stored directly: the calendars of the mock do not accept a PUT of a VJOURNAL
+        $this->caldavBackend->createCalendarObject($this->cal['id'], 'journal.ics', $this->withoutEvent('VJOURNAL', 'journal'));
+
+        $this->assertSame(204, $this->send('DELETE', 'journal'));
+
+        $this->assertNull($this->caldavBackend->getCalendarObject($this->cal['id'], 'journal.ics'));
+        $this->assertSame([], $this->publisher->deliveries);
+    }
+
+    private function withoutEvent(string $component, string $uid): string {
+        return implode("\r\n", [
+            'BEGIN:VCALENDAR',
+            'VERSION:2.0',
+            'PRODID:-//Test//Test//EN',
+            "BEGIN:$component",
+            "UID:$uid",
+            'DTSTAMP:20300101T000000Z',
+            'SUMMARY:Buy milk',
+            "END:$component",
+            'END:VCALENDAR',
+            ''
+        ]);
+    }
+
+    private function send(string $method, string $uid, ?string $ics = null): int {
         $request = \Sabre\HTTP\Sapi::createFromServerArray([
             'REQUEST_METHOD' => $method,
             'HTTP_CONTENT_TYPE' => 'text/calendar',
             'REQUEST_URI' => self::HOME . $uid . '.ics'
         ]);
-        $request->setBody($method === 'PUT' ? implode("\r\n", [
+        $request->setBody($method === 'PUT' ? $ics ?? implode("\r\n", [
             'BEGIN:VCALENDAR',
             'VERSION:2.0',
             'PRODID:-//Test//Test//EN',

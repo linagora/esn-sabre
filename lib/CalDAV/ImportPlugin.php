@@ -62,8 +62,9 @@ class ImportPlugin extends \ESN\JSON\BasePlugin  {
     }
 
     function schedule(\Sabre\VObject\ITip\Message $iTipMessage) {
-        $queryParams = $this->server->httpRequest->getQueryParameters();
-        if (!array_key_exists('import', $queryParams)) return;
+        // Only a PUT imports: an iTIP request would be answered as delivered without being sent.
+        $request = $this->server->httpRequest;
+        if ($request->getMethod() !== 'PUT' || !array_key_exists('import', $request->getQueryParameters())) return;
 
         return false;
     }

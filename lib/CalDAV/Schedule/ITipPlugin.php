@@ -97,9 +97,6 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
             if (!$this->authenticatedCanActAsSender($message, true)) {
                 return $this->send(403, null);
             }
-            if (!$this->recipientIsStoredOrganizer($message)) {
-                return $this->send(403, null);
-            }
             if (!$this->hasValidStarts($message->message)) {
                 throw new BadRequest('ical holds an invalid DTSTART');
             }
@@ -133,11 +130,22 @@ class ITipPlugin extends \Sabre\DAV\ServerPlugin {
         }
         $this->filterEmailAlarms($message);
 
+        // Looked up last: a proposal refused for another reason must not tell who organizes the event.
+        if ($message->method === 'COUNTER' && !$this->recipientIsStoredOrganizer($message)) {
+            return $this->send(403, null);
+        }
+
         if($message->method !== 'COUNTER'){
             $this->server->getPlugin('caldav-schedule')->scheduleLocalDelivery($message);
             $this->server->emit('iTip', [$message]);
         } else {
-            $this->server->emit('schedule', [$message]);
+            try {
+                $this->server->emit('schedule', [$message]);
+            } catch (DAV\Exception\NotFound $e) {
+                // The request path does not exist: answered like a recipient who does not organize the
+                // event, otherwise such a path would tell who does without sending them anything.
+                return $this->send(403, null);
+            }
         }
 
         return $this->send(204, null);

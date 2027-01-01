@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
  - An `ORGANIZER` whose name Sabre repaired can no longer slip an outsider into a team calendar past the organizer check
  - `ATTACH` of a script link (`javascript:`, `vbscript:`, `data:`), including `ATTACH;ENCODING=BASE64`, is no longer stored or forwarded to attendees, whether or not `TRUSTED_ATTACH_URL_BASE` is set (#1033, #1037)
  - The `EMAIL` alarms of iTIP messages received through `POST /itip` or the `ITIP` verb are now filtered like those of a `PUT`, so that an invitation can no longer plant reminders mailed to anyone with a text of its choice (#1026)
+ - A `COUNTER` which is not sent no longer tells who organizes the event: one on a path which does not exist is answered `403` instead of `404`, an invalid proposal is refused before the organizer is looked up, and `?import` is ignored outside of a `PUT`
  - A `CANCEL` from a sender who is not the `ORGANIZER` of the stored copy is refused, and is never treated as a team calendar handover (#1035, #1036)
  - Events, tasks and journals whose `CLASS` is not a standard value (`CLASS:X-PERSONAL`) are now treated as `PRIVATE`, as RFC 5545 requires and as Twake Calendar displays them, instead of being served in full to delegates, sharees, public readers and subscribers. A `PUBLIC` series already stored with such a value on one of its occurrences only is covered once it is next written
 

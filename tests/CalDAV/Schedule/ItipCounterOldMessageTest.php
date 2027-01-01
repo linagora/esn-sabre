@@ -47,6 +47,43 @@ class ItipCounterOldMessageTest extends \ESN\DAV\ServerMock {
         $this->assertStringContainsString('SUMMARY:Mine', $this->publishedCounter()['oldMessage']);
     }
 
+    function testCounterOnAMissingPathDoesNotTellWhoOrganizesTheEvent() {
+        $missing = '/calendars/54b64eadf6d7d8e41d263e0f/missing/missing.ics';
+
+        $this->assertSame(403, $this->counterOn($missing)->status);
+        $this->assertSame(403, $this->counterOn($missing, 'not-the-organizer@attacker.example')->status);
+        $this->assertSame([], $this->publisher->published);
+    }
+
+    function testRefusedCounterProposalDoesNotTellWhoOrganizesTheEvent() {
+        $home = '/calendars/54b64eadf6d7d8e41d263e0f';
+        $past = '20200105T110000Z';
+
+        $this->assertSame(400, $this->counterOn($home, self::EXTERNAL_ORGANIZER, $past)->status);
+        $this->assertSame(400, $this->counterOn($home, 'not-the-organizer@attacker.example', $past)->status);
+    }
+
+    function testCounterWithABinaryAttachmentDoesNotTellWhoOrganizesTheEvent() {
+        $this->server->addPlugin(new \ESN\CalDAV\BinaryAttachmentPlugin(\ESN\CalDAV\BinaryAttachmentPlugin::MODE_REJECT));
+        $home = '/calendars/54b64eadf6d7d8e41d263e0f';
+        $attachment = "20351005T110000Z\r\nATTACH;VALUE=BINARY;ENCODING=BASE64:aGVsbG8=";
+
+        foreach ([self::EXTERNAL_ORGANIZER, 'not-the-organizer@attacker.example'] as $recipient) {
+            $response = $this->counterOn($home, $recipient, $attachment);
+            $this->assertSame(403, $response->status);
+            $this->assertStringContainsString('Inline binary attachments', $response->getBodyAsString());
+        }
+    }
+
+    function testCounterWithTheImportParameterIsSent() {
+        $this->server->addPlugin(new \ESN\CalDAV\ImportPlugin());
+
+        $response = $this->counterOn('/calendars/54b64eadf6d7d8e41d263e0f?import');
+
+        $this->assertSame(204, $response->status);
+        $this->publishedCounter();
+    }
+
     private function publishedCounter(): array {
         $deliveries = array_values(array_filter(
             $this->publisher->published,
@@ -59,7 +96,7 @@ class ItipCounterOldMessageTest extends \ESN\DAV\ServerMock {
         return $payload;
     }
 
-    private function counterOn(string $path) {
+    private function counterOn(string $path, string $recipient = self::EXTERNAL_ORGANIZER, string $start = '20351005T110000Z') {
         $request = \Sabre\HTTP\Sapi::createFromServerArray([
             'REQUEST_METHOD'    => 'ITIP',
             'HTTP_CONTENT_TYPE' => 'application/json',
@@ -67,8 +104,8 @@ class ItipCounterOldMessageTest extends \ESN\DAV\ServerMock {
         ]);
         $request->setBody(json_encode([
             'method' => 'COUNTER', 'uid' => self::UID, 'sequence' => 1,
-            'sender' => self::ME, 'recipient' => self::EXTERNAL_ORGANIZER,
-            'ical' => $this->calendar(self::UID, 'Proposal', 'COUNTER', '20351005T110000Z'),
+            'sender' => self::ME, 'recipient' => $recipient,
+            'ical' => $this->calendar(self::UID, 'Proposal', 'COUNTER', $start),
         ]));
 
         return $this->request($request);

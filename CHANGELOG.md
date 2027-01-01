@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 ### Fixed
 
  - Removing the address books shared by a group no longer takes the user's first own address book when the shared one was already removed, which listed the user's own address books twice in the same group
+ - A `COPY` of a missing event over an existing one is still answered `404`, but no longer deletes the existing one
  - An event declined by an attendee whose address is surrounded by trimmed characters is no longer created again by the next `REQUEST`
 
 ### Security

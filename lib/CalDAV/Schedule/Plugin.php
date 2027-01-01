@@ -1164,7 +1164,7 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         list($recurrenceId, $oldVEvent, $newVEvent) = $occurrencePair;
 
         if ($recurrenceId === CalendarObjectHelper::MASTER_EVENT
-            && $this->masterRequiresDelivery($message->message->VEVENT, $newVEvent, $oldObject, $newObject)) {
+            && $this->masterRequiresDelivery($message, $newVEvent, $oldObject, $newObject)) {
             return false;
         }
 
@@ -1180,8 +1180,10 @@ class Plugin extends \Sabre\CalDAV\Schedule\Plugin {
         return !CalendarObjectHelper::occurrenceContentChanged($oldVEvent, $newVEvent);
     }
 
-    private function masterRequiresDelivery($messageEvent, $newVEvent, $oldObject, VCalendar $newObject): bool {
-        return CalendarObjectHelper::exDatesDiffer($messageEvent, $newVEvent)
+    private function masterRequiresDelivery(ITip\Message $message, $newVEvent, $oldObject, VCalendar $newObject): bool {
+        return CalendarObjectHelper::exDatesDiffer($message->message->VEVENT, $newVEvent)
+            // The broker sends the days the recipient is left out of as EXDATEs: one they are invited to again has none.
+            || CalendarObjectHelper::excludedOccurrencesChanged($message->recipient, $oldObject, $newObject)
             // Public Agenda rule: organizer chair transition to ACCEPTED must trigger notification delivery.
             || PublicAgendaScheduleUtils::isChairOrganizerAcceptedTransition($oldObject, $newObject);
     }

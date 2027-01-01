@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 ### Fixed
 
  - Removing the address books shared by a group no longer takes the user's first own address book when the shared one was already removed, which listed the user's own address books twice in the same group
+ - A guest invited again to an occurrence of a recurring event they had been left out of now receives it when the client does not raise the `SEQUENCE`
  - A `COPY` of a missing event over an existing one is still answered `404`, but no longer deletes the existing one
  - A `MOVE` out of a subscription which does not allow writing is now refused before anything is written: it was answered `403` but left a copy in the destination calendar
  - An event declined by an attendee whose address is surrounded by trimmed characters is no longer created again by the next `REQUEST`

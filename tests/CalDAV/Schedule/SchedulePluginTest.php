@@ -1012,6 +1012,54 @@ ICS
         $this->assertEquals('Local reminder', $newObject->VEVENT->VALARM->DESCRIPTION->getValue());
     }
 
+    function testShouldNotSkipASeriesWhoseRecipientIsInvitedAgainToAnOccurrence() {
+        $series = $this->dailySeries();
+        $withoutCedric = str_replace('END:VCALENDAR', <<<'ICS'
+BEGIN:VEVENT
+UID:event-invited-again
+RECURRENCE-ID:20351006T090000Z
+DTSTART:20351006T090000Z
+DTEND:20351006T100000Z
+SUMMARY:Recurring Meeting
+ORGANIZER:mailto:bob@example.org
+ATTENDEE:mailto:bob@example.org
+END:VEVENT
+END:VCALENDAR
+ICS, $series);
+
+        $this->assertFalse($this->invokeShouldSkipUnchangedOccurrence(
+            $this->requestTo('mailto:cedric@example.org', $series), Reader::read($withoutCedric), Reader::read($series)));
+        $this->assertTrue($this->invokeShouldSkipUnchangedOccurrence(
+            $this->requestTo('mailto:cedric@example.org', $series), Reader::read($series), Reader::read($series)));
+    }
+
+    private function requestTo(string $recipient, string $calendarData): Message {
+        $message = new Message();
+        $message->method = 'REQUEST';
+        $message->recipient = $recipient;
+        $message->message = Reader::read($calendarData);
+
+        return $message;
+    }
+
+    private function dailySeries(): string {
+        return implode("\n", [
+            'BEGIN:VCALENDAR',
+            'VERSION:2.0',
+            'BEGIN:VEVENT',
+            'UID:event-invited-again',
+            'DTSTART:20351005T090000Z',
+            'DTEND:20351005T100000Z',
+            'RRULE:FREQ=DAILY;COUNT=5',
+            'SUMMARY:Recurring Meeting',
+            'ORGANIZER:mailto:bob@example.org',
+            'ATTENDEE:mailto:bob@example.org',
+            'ATTENDEE:mailto:cedric@example.org',
+            'END:VEVENT',
+            'END:VCALENDAR',
+        ]);
+    }
+
     function testShouldReplaceOrganizerManagedEmailVALARMAndPreservePersonalEmailVALARM() {
         $this->withEmailValarmRecipientSchedulingEnv('true', function () {
             $oldData = <<<'ICS'

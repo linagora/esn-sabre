@@ -342,6 +342,27 @@ class CalendarObjectHelper {
             !== self::countExceptionsWithAttendee($newObject, $recipient);
     }
 
+    /**
+     * Checks if the occurrences the recipient is left out of, by an override
+     * they are not an attendee of, have changed.
+     */
+    public static function excludedOccurrencesChanged(string $recipient, $oldObject, VCalendar $newObject): bool {
+        return self::occurrencesWithoutAttendee($oldObject, $recipient)
+            !== self::occurrencesWithoutAttendee($newObject, $recipient);
+    }
+
+    private static function occurrencesWithoutAttendee($calendarObject, string $recipient): array {
+        $occurrences = [];
+        foreach ($calendarObject->VEVENT as $vevent) {
+            if (isset($vevent->{'RECURRENCE-ID'}) && !self::hasAttendee($vevent, $recipient)) {
+                $occurrences[] = self::recurrenceKey($vevent);
+            }
+        }
+        sort($occurrences);
+
+        return $occurrences;
+    }
+
     public static function occurrenceContentChanged($oldVEvent, $newVEvent): bool {
         // Compare SEQUENCE, then key properties (including EXDATE for occurrence
         // exclusion detection)

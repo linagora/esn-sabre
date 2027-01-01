@@ -187,6 +187,85 @@ class SubscriptionTest extends \ESN\DAV\ServerMock {
         $this->assertEquals(['shared.ics'], array_map(fn($child) => $child->getName(), $subscription->getChildren()));
     }
 
+    public static function readOnlySources() {
+        return [
+            'source shared, not published' => [null],
+            'source published for free/busy' => ['{urn:ietf:params:xml:ns:caldav}read-free-busy'],
+            'source published for reading' => ['{DAV:}read'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('readOnlySources')]
+    function testMoveOutOfAReadOnlySubscriptionShouldWriteNothing($publicRight) {
+        $this->shareCalendarUser2WithUser1(\Sabre\DAV\Sharing\Plugin::ACCESS_READWRITE);
+        $this->publishCalendarUser2($publicRight);
+        $this->subscriptionToCalendarUser2();
+        $this->server->tree->markDirty('calendars');
+        $overwritten = $this->caldavBackend->getCalendarObject($this->cal['id'], 'event1.ics')['calendardata'];
+
+        foreach (['moved.ics', 'event1.ics'] as $destination) {
+            $response = $this->moveFromSubscription('shared.ics', $destination);
+            $this->assertEquals(403, $response->status);
+        }
+
+        $this->assertNull($this->caldavBackend->getCalendarObject($this->cal['id'], 'moved.ics'));
+        $this->assertEquals($overwritten, $this->caldavBackend->getCalendarObject($this->cal['id'], 'event1.ics')['calendardata']);
+        $this->assertNotNull($this->caldavBackend->getCalendarObject($this->calUser2['id'], 'shared.ics'));
+    }
+
+    function testMoveOutOfASubscriptionToASourcePublishedForWritingShouldBeAllowed() {
+        $this->shareCalendarUser2WithUser1(\Sabre\DAV\Sharing\Plugin::ACCESS_READWRITE);
+        $this->publishCalendarUser2('{DAV:}write');
+        $this->subscriptionToCalendarUser2();
+        $this->server->tree->markDirty('calendars');
+
+        $response = $this->moveFromSubscription('shared.ics', 'moved.ics');
+
+        $this->assertEquals(201, $response->status);
+        $this->assertNotNull($this->caldavBackend->getCalendarObject($this->cal['id'], 'moved.ics'));
+        $this->assertNull($this->caldavBackend->getCalendarObject($this->calUser2['id'], 'shared.ics'));
+    }
+
+    function testSubscriptionToASharedSourceShouldStillBeRenamedAndDeleted() {
+        $this->shareCalendarUser2WithUser1(\Sabre\DAV\Sharing\Plugin::ACCESS_READ);
+        $this->subscriptionToCalendarUser2();
+        $this->server->tree->markDirty('calendars');
+
+        $rename = \Sabre\HTTP\Sapi::createFromServerArray([
+            'REQUEST_METHOD'    => 'PROPPATCH',
+            'HTTP_CONTENT_TYPE' => 'application/xml',
+            'REQUEST_URI'       => '/calendars/54b64eadf6d7d8e41d263e0f/sharedsub',
+        ]);
+        $rename->setBody('<D:propertyupdate xmlns:D="DAV:"><D:set><D:prop><D:displayname>Renamed</D:displayname></D:prop></D:set></D:propertyupdate>');
+        $response = $this->request($rename);
+        $this->assertEquals(207, $response->status);
+        $this->assertStringContainsString('HTTP/1.1 200', $response->getBodyAsString());
+
+        $response = $this->request(\Sabre\HTTP\Sapi::createFromServerArray([
+            'REQUEST_METHOD' => 'DELETE',
+            'REQUEST_URI'    => '/calendars/54b64eadf6d7d8e41d263e0f/sharedsub',
+        ]));
+        $this->assertEquals(204, $response->status);
+        $this->assertNull($this->storedSource('sharedsub'));
+    }
+
+    private function publishCalendarUser2($publicRight) {
+        if ($publicRight) {
+            $this->caldavBackend->saveCalendarPublicRight($this->calUser2['id'], $publicRight, [
+                'principaluri' => $this->calUser2['principaluri'],
+                'uri' => $this->calUser2['uri']
+            ]);
+        }
+    }
+
+    private function moveFromSubscription($name, $destination) {
+        return $this->request(\Sabre\HTTP\Sapi::createFromServerArray([
+            'REQUEST_METHOD'   => 'MOVE',
+            'REQUEST_URI'      => '/calendars/54b64eadf6d7d8e41d263e0f/sharedsub/' . $name,
+            'HTTP_DESTINATION' => '/calendars/54b64eadf6d7d8e41d263e0f/' . $this->cal['uri'] . '/' . $destination,
+        ]));
+    }
+
     function testSubscriptionShouldStopServingASourceWhoseShareIsRevoked() {
         $this->shareCalendarUser2WithUser1(\Sabre\DAV\Sharing\Plugin::ACCESS_READ);
         $this->shareCalendarUser2WithUser1(\Sabre\DAV\Sharing\Plugin::ACCESS_NOACCESS);

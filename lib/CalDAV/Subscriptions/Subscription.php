@@ -326,12 +326,14 @@ class Subscription extends \Sabre\CalDAV\Subscriptions\Subscription implements I
 
     function getACL() {
         $acl = parent::getACL();
-        if ($this->getSourcePublicRight() !== '{DAV:}read') {
+        // As checkWriteAccess(): only a source published for writing is written through a subscription
+        if ($this->getSourcePublicRight() === '{DAV:}write') {
             return $acl;
         }
 
         // RFC 3744: managing this subscription's properties does not grant
-        // bind/unbind on its source events. Unsubscribing uses unbind on the
+        // bind/unbind on its source events: a MOVE refused by the node only would
+        // leave behind the copy Sabre makes first. Unsubscribing uses unbind on the
         // calendar home instead. Derive advertised privileges from this ACL too.
         $restricted = [];
         foreach ($acl as $ace) {

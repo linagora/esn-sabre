@@ -90,19 +90,19 @@ class PrivateEventPlugin extends ServerPlugin {
      *
      * Within the same collection the object stays hidden: such a COPY or MOVE is left alone.
      *
+     * The source is resolved in every case: Sabre deletes an existing destination before it
+     * resolves the source, so a missing one must be refused here for the destination to survive.
+     *
      * @param string $sourcePath
      * @param string $destinationPath
      * @return void
      * @throws \Sabre\DAV\Exception\Forbidden
+     * @throws \Sabre\DAV\Exception\NotFound
      */
     function beforeCopyOrMove($sourcePath, $destinationPath) {
-        if (self::parentPath($sourcePath) === self::parentPath($destinationPath)) {
-            return;
-        }
+        $node = $this->server->tree->getNodeForPath($sourcePath);
 
-        try {
-            $node = $this->server->tree->getNodeForPath($sourcePath);
-        } catch (\Sabre\DAV\Exception\NotFound $e) {
+        if (self::parentPath($sourcePath) === self::parentPath($destinationPath)) {
             return;
         }
 

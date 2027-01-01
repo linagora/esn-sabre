@@ -401,6 +401,24 @@ class PrivateEventPluginTest extends \ESN\DAV\ServerMock {
         $this->assertNull($this->caldavBackend->getCalendarObject($this->cal['id'], 'copy.ics'));
     }
 
+    public static function missingSources() {
+        return [
+            'COPY within the calendar' => ['COPY', self::OWN_CAL],
+            'COPY from another calendar' => ['COPY', self::PUBLIC_CAL],
+            'MOVE within the calendar' => ['MOVE', self::OWN_CAL],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('missingSources')]
+    function testCopyOrMoveOfAMissingEventKeepsTheDestination($method, $sourceCalendar) {
+        $this->caldavBackend->createCalendarObject($this->cal['id'], 'kept.ics', $this->event('kept', 'PUBLIC'));
+
+        $response = $this->copyOrMove($method, $sourceCalendar . '/missing.ics', self::OWN_CAL . '/kept.ics');
+
+        $this->assertEquals(404, $response->status);
+        $this->assertNotNull($this->caldavBackend->getCalendarObject($this->cal['id'], 'kept.ics'));
+    }
+
     function testCopyOfPublicEventIsAllowed() {
         $this->caldavBackend->createCalendarObject($this->publicCal['id'], 'meeting.ics', $this->event('meeting', 'PUBLIC'));
 
